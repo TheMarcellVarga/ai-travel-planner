@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { ChevronDown, SlidersHorizontal } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, ChevronDown, SlidersHorizontal } from "lucide-react";
 
-import { PlannerForm } from "@/components/planner/planner-form";
+import { PlannerForm, type PlannerPreferences } from "@/components/planner/planner-form";
+import { AIInterpretationDetails, PlanningMethodNote, PlanningModeControl } from "@/components/planner/planning-mode";
 import { MediaCredit } from "@/components/media-credit";
 import { ResilientImage } from "@/components/resilient-image";
 import { RouteActions } from "@/components/planner/route-actions";
 import { RouteGlobe } from "@/components/planner/route-globe";
 import { RouteLoadingMark } from "@/components/planner/route-loading-mark";
-import { defaultOrigin } from "@/lib/data/destinations";
+import { interpretTripIntent } from "@/lib/planner/intent";
 import { buildGoogleFlightsUrl } from "@/lib/planner/provider-links";
 import { getRouteStopMedia } from "@/lib/media";
 import {
@@ -18,10 +19,12 @@ import {
   routePriceLabel
 } from "@/lib/planner/display";
 import type { PersistenceStatus } from "@/lib/store/persistence";
-import type { RouteOption, TripGeneration } from "@/lib/types";
+import type { AIFallbackReason, PlannerMode, RouteOption, TripGeneration } from "@/lib/types";
 
 type PlannerWorkspaceProps = {
   initialGeneration: TripGeneration | null;
+  aiAvailable?: boolean;
+  aiUnavailableReason?: AIFallbackReason;
 };
 
 type PlannerApiResponse = {
@@ -32,21 +35,11 @@ type PlannerApiResponse = {
   persistence?: PersistenceStatus;
 };
 
-const EMPTY_PLANNER_INTENT: TripGeneration["tripIntent"] = {
-  prompt: "",
-  origin: defaultOrigin,
-  routeType: "round_trip",
-  tripLengthDays: 12,
-  maxStops: 1,
-  departureDate: null,
-  wishTags: [],
-  budgetMode: "balanced",
-  vibe: "adventure",
-  exclusions: []
-};
-
-export function PlannerWorkspace({ initialGeneration }: PlannerWorkspaceProps) {
-  const [isPending, startTransition] = useTransition();
+export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUnavailableReason }: PlannerWorkspaceProps) {
+  const [isPending, setIsPending] = useState(false);
+  const inFlight = useRef(false);
+  const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const focusResults = useRef(false);
   const [generation, setGeneration] = useState<TripGeneration | null>(initialGeneration);
   const [activeRouteId, setActiveRouteId] = useState<string | null>(
     initialGeneration?.routes[0]?.id ?? null,
@@ -55,18 +48,37 @@ export function PlannerWorkspace({ initialGeneration }: PlannerWorkspaceProps) {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [persistenceStatus, setPersistenceStatus] = useState<PersistenceStatus | null>(null);
   const [isMissionPanelOpen, setIsMissionPanelOpen] = useState(!initialGeneration);
+  const [mode, setMode] = useState<PlannerMode>("algorithm");
 
   const [prompt, setPrompt] = useState(initialGeneration?.tripIntent.prompt ?? "");
-  const initialIntent = initialGeneration?.tripIntent ?? EMPTY_PLANNER_INTENT;
-  const [secondaryValues, setSecondaryValues] = useState({
-    origin: initialIntent.origin.label,
-    routeType: initialIntent.routeType,
-    tripLengthDays: initialIntent.tripLengthDays,
-    maxStops: initialIntent.maxStops,
-    departureDate: initialIntent.departureDate ?? null,
-    wishTags: initialIntent.wishTags,
-    budgetMode: initialIntent.budgetMode,
+  const [preferences, setPreferences] = useState<PlannerPreferences>(() => {
+    const previous = initialGeneration?.tripIntent;
+    if (!previous) return {};
+    const fromBrief = interpretTripIntent({ prompt: previous.prompt });
+    return {
+      origin: previous.origin.code === fromBrief.origin.code ? undefined : previous.origin.label,
+      routeType: previous.routeType === fromBrief.routeType ? undefined : previous.routeType,
+      tripLength: previous.tripLengthDays === fromBrief.tripLengthDays ? undefined : String(previous.tripLengthDays),
+      maxStops: previous.maxStops === fromBrief.maxStops ? undefined : previous.maxStops,
+      departureDate: previous.departureDate ?? undefined,
+      budgetMode: previous.budgetMode === fromBrief.budgetMode ? undefined : previous.budgetMode,
+      // Active edits are separate from generated interests, which lets users
+      // change modes without carrying AI suggestions into the next request.
+      wishTags: initialGeneration?.agentRun?.executedMode === "ai"
+        ? undefined : previous.wishTags.filter((tag) => !fromBrief.wishTags.includes(tag))
+    };
   });
+  const defaults = useMemo(() => interpretTripIntent({ prompt }), [prompt]);
+  const tripLengthDays = preferences.tripLength ? Number(preferences.tripLength) : undefined;
+  const invalidLength = tripLengthDays !== undefined &&
+    (!Number.isInteger(tripLengthDays) || tripLengthDays < 4 || tripLengthDays > 30);
+  const canSubmit = Boolean(prompt.trim()) && !invalidLength;
+
+  useEffect(() => {
+    if (!focusResults.current) return;
+    focusResults.current = false;
+    resultsHeading.current?.focus();
+  }, [generation]);
 
   const activeRoute =
     generation?.routes.find((route) => route.id === activeRouteId) ?? null;
@@ -84,156 +96,93 @@ export function PlannerWorkspace({ initialGeneration }: PlannerWorkspaceProps) {
     0,
     (activeRoute?.wishTags.length ?? 0) - inspectorWishTags.length,
   );
+  const routes = generation?.routes ?? [];
+  const compareFit = new Set(routes.map((route) => Math.round(route.confidence * 100))).size > 1;
+  const flightSearchUrl = activeRoute ? buildGoogleFlightsUrl(activeRoute.stops) : null;
 
+  async function handlePlan() {
+    if (inFlight.current || !canSubmit) return;
+    inFlight.current = true;
+    setIsPending(true);
+    setErrorMessage(null);
+    setStatusMessage("Composing routes…");
 
-  function handlePlan() {
-    startTransition(async () => {
-      setErrorMessage(null);
-      setStatusMessage("Composing a fresh route set…");
+    try {
+      const response = await fetch("/api/trips/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          mode,
+          origin: preferences.origin?.trim() || undefined,
+          routeType: preferences.routeType,
+          tripLengthDays,
+          maxStops: preferences.maxStops,
+          departureDate: preferences.departureDate || undefined,
+          wishTags: preferences.wishTags,
+          budgetMode: preferences.budgetMode
+        }),
+      });
 
-      try {
-        const response = await fetch("/api/trips/plan", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            prompt,
-            ...secondaryValues,
-          }),
-        });
-
-        if (!response.ok) {
-          setErrorMessage(
-            response.status === 429
-              ? "You have reached the planning limit for this preview. Try again later or sign in for a larger allowance."
-              : "Route generation failed. Check the route brief and try again.",
-          );
-          setStatusMessage(null);
-          return;
-        }
-
-        const payload = (await response.json()) as PlannerApiResponse;
-        setGeneration({
-          id: payload.generationId,
-          createdAt: new Date().toISOString(),
-          tripIntent: payload.tripIntent,
-          routes: payload.routes,
-          agentRun: payload.agentRun
-        });
-        setPersistenceStatus(payload.persistence ?? null);
-        setActiveRouteId(payload.routes[0]?.id ?? null);
-        setIsMissionPanelOpen(false);
-        setStatusMessage(
-          `${payload.routes.length} ${payload.routes.length === 1 ? "route" : "routes"} ready to inspect.`,
-        );
-      } catch {
+      if (!response.ok) {
         setErrorMessage(
-          "We could not reach the route planner. Check your connection and try again.",
+          response.status === 429
+            ? "You have reached the planning limit for this preview. Try again later or sign in for a larger allowance."
+            : "Route generation failed. Check the route brief and try again.",
         );
         setStatusMessage(null);
+        return;
       }
-    });
+
+      const payload = (await response.json()) as PlannerApiResponse;
+      focusResults.current = true;
+      setGeneration({
+        id: payload.generationId,
+        createdAt: new Date().toISOString(),
+        tripIntent: payload.tripIntent,
+        routes: payload.routes,
+        agentRun: payload.agentRun
+      });
+      setPersistenceStatus(payload.persistence ?? null);
+      setActiveRouteId(payload.routes[0]?.id ?? null);
+      setIsMissionPanelOpen(false);
+      setStatusMessage(
+        `${payload.routes.length} ${payload.routes.length === 1 ? "route" : "routes"} ready to inspect.`,
+      );
+    } catch {
+      setErrorMessage(
+        "We could not reach the route planner. Check your connection and try again.",
+      );
+      setStatusMessage(null);
+    } finally {
+      inFlight.current = false;
+      setIsPending(false);
+    }
   }
 
   return (
     <main className={`planner-command-shell route-studio${activeRoute ? "" : " route-studio--empty"}`}>
       <section className="route-studio__layout">
         <header className="route-studio__summary">
-          <div className="route-studio__demo-notice">
-            <span className="route-studio__demo-pill">Demo data</span>
-            <p>Routes use a rules-based planner and sample data. Check flight prices and availability with providers.</p>
-          </div>
-          <h1>{activeRoute ? activeRoute.title : "Where do you want to go?"}</h1>
+          <h1 ref={resultsHeading} tabIndex={-1}>{activeRoute ? activeRoute.title : "Where do you want to go?"}</h1>
           <p className="route-studio__summary-copy">
             {activeRoute
               ? formatRouteTagline(activeRoute.tagline)
               : "Start with your interests, then compare the routes."}
           </p>
-          {activeRoute ? <div className="route-studio__metrics">
-            <span>
-              {activeRoute
-                ? `${Math.round(activeRoute.confidence * 100)}% app confidence`
-                : ""}
-            </span>
-          </div> : null}
+          {activeRoute ? (
+            <div className="route-studio__metrics">
+              <span>{Math.round(activeRoute.confidence * 100)}% route fit</span>
+            </div>
+          ) : null}
+          <PlanningMethodNote run={generation?.agentRun} />
+          <p className="route-studio__data-note">
+            {activeRoute?.dataSource.mode === "live" && !activeRoute.dataSource.fallbackProviderId
+              ? "Routes use destination catalog data. Check prices and availability with providers."
+              : "Routes use sample destination data. Check prices and availability with providers."}
+          </p>
+          <p className="route-studio__live-status" role="status">{statusMessage}</p>
         </header>
-
-        <div className="route-studio__globe">
-          <RouteGlobe
-            routes={generation?.routes ?? []}
-            activeRouteId={activeRouteId}
-            isComposing={isPending}
-            onSelectRoute={(routeId) => {
-              setActiveRouteId(routeId);
-              setIsMissionPanelOpen(false);
-            }}
-            fallback={
-              <>
-          <ResilientImage
-            src="/editorial/route-ribbon-hero.png"
-            alt=""
-            fill
-            priority
-            sizes="(max-width: 1180px) 100vw, 55vw"
-            className="route-journey__art"
-          />
-          <div className="route-journey">
-            {isPending ? (
-              <div className="route-composition-loading" role="status">
-                <RouteLoadingMark />
-                <strong>Plotting route options</strong>
-              </div>
-            ) : activeRoute ? (
-              <>
-                <h2>Your journey</h2>
-                <ol className="route-journey__stops" aria-label="Journey in travel order">
-                  {activeRoute.stops.map((stop, index) => (
-                    <li key={`${stop.kind}-${stop.id}-${index}`}>
-                      <span className="route-journey__code">{stop.code}</span>
-                      <div><strong>{stop.name}</strong><span>{stop.kind === "origin" ? "Start" : stop.kind === "return" ? "Return" : stop.country}</span></div>
-                    </li>
-                  ))}
-                </ol>
-                <p>Suggested route · transport and availability need confirmation.</p>
-              </>
-            ) : (
-              <div className="route-journey__empty">
-                <h2>A good trip starts with an idea.</h2>
-                <p>Describe yours to see a suggested journey here.</p>
-              </div>
-            )}
-          </div>
-              </>
-            }
-          />
-        </div>
-
-        <section hidden={!generation?.routes.length} className="route-studio__dock" aria-label="Ranked route options">
-          {(generation?.routes ?? []).map((route, index) => (
-            <button
-              key={route.id}
-              type="button"
-              className={
-                route.id === activeRoute?.id
-                  ? "route-studio__route route-studio__route--active"
-                  : "route-studio__route"
-              }
-              onClick={() => {
-                setActiveRouteId(route.id);
-                setIsMissionPanelOpen(false);
-              }}
-              aria-pressed={route.id === activeRoute?.id}
-            >
-              <span className="route-studio__route-index">0{index + 1}</span>
-              <strong>{route.title}</strong>
-              <small className="route-studio__route-path">
-                {formatRouteTagline(route.tagline)}
-              </small>
-              <small>
-                {Math.round(route.confidence * 100)}% app fit
-              </small>
-            </button>
-          ))}
-        </section>
 
         <aside
           className={
@@ -254,64 +203,147 @@ export function PlannerWorkspace({ initialGeneration }: PlannerWorkspaceProps) {
           </button>
 
           <div className="route-studio__controls-reveal" inert={!isMissionPanelOpen}>
-            <div className="route-studio__controls-body">
-              {isPending ? (
-                <div className="route-composition-loading route-composition-loading--panel" aria-hidden="true">
-                  <RouteLoadingMark />
-                  <strong>Composing route options</strong>
-                  <span>Comparing stops, cost, and route rhythm.</span>
+            <div className="route-studio__controls-clip">
+              <div className="route-studio__controls-body">
+                <div className="route-studio__section-heading">
+                  <label htmlFor="route-prompt">What kind of trip?</label>
                 </div>
-              ) : null}
-                <div hidden={isPending}>
-                  <div className="route-studio__section-heading">
-                    <label htmlFor="route-prompt">What kind of trip?</label>
-                  </div>
-                  <div className="route-studio__brief">
-                    <textarea
-                      id="route-prompt"
-                      className="route-studio__prompt"
-                      placeholder="Jungle riding, cold water, one dramatic stop, low friction transfers..."
-                      value={prompt}
-                      onChange={(e) => setPrompt(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key !== "Enter" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
-                        e.preventDefault();
-                        if (!e.repeat && !isPending && prompt.trim() && secondaryValues.origin.trim()) handlePlan();
-                      }}
-                      maxLength={1200}
-                      rows={3}
-                    />
-                    <button
-                      className="route-studio__primary-action"
-                      onClick={handlePlan}
-                      disabled={isPending || !prompt.trim() || !secondaryValues.origin.trim()}
-                      aria-busy={isPending}
-                    >
-                      Compose new routes
-                    </button>
-
-                    {errorMessage ? (
-                      <p className="route-studio__error" role="alert">{errorMessage}</p>
-                    ) : null}
-                    {persistenceStatus && !persistenceStatus.durable ? (
-                      <p className="route-studio__notice">
-                        Demo persistence: this route set is kept only for the current app instance and is not durable.
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <details className="route-studio__preferences">
-                    <summary>Trip preferences</summary>
-                  <PlannerForm
-                    initialIntent={generation?.tripIntent ?? EMPTY_PLANNER_INTENT}
-                    onChange={setSecondaryValues}
+                <div className="route-studio__brief">
+                  <textarea
+                    id="route-prompt"
+                    className="route-studio__prompt"
+                    placeholder="Jungle riding, cold water, one dramatic stop, low friction transfers..."
+                    value={prompt}
+                    readOnly={isPending}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+                      e.preventDefault();
+                      if (!e.repeat) void handlePlan();
+                    }}
+                    maxLength={1200}
+                    rows={3}
                   />
-                  </details>
+                  <PlanningModeControl
+                    mode={mode}
+                    aiAvailable={aiAvailable}
+                    aiUnavailableReason={aiUnavailableReason}
+                    disabled={isPending}
+                    onChange={setMode}
+                  />
+                  <button
+                    className="route-studio__primary-action"
+                    onClick={handlePlan}
+                    disabled={!canSubmit}
+                    aria-disabled={isPending || undefined}
+                    aria-busy={isPending}
+                  >
+                    {isPending ? "Composing routes…" : "Compose new routes"}
+                  </button>
+
+                  {errorMessage ? (
+                    <p className="route-studio__error" role="alert">{errorMessage}</p>
+                  ) : null}
+                  {persistenceStatus && !persistenceStatus.durable ? (
+                    <p className="route-studio__notice">
+                      Demo persistence: this route set is kept only for the current app instance and is not durable.
+                    </p>
+                  ) : null}
                 </div>
-              <p className="route-studio__status" role="status" aria-live="polite">{statusMessage}</p>
+
+                <details className="route-studio__preferences">
+                  <summary>Trip preferences</summary>
+                  <PlannerForm
+                    defaults={defaults}
+                    preferences={preferences}
+                    invalidLength={invalidLength}
+                    disabled={isPending}
+                    onChange={(update) => setPreferences((current) => ({ ...current, ...update }))}
+                    onReset={() => setPreferences({})}
+                  />
+                </details>
+                {invalidLength ? (
+                  <p id="planner-trip-length-error" className="route-studio__error" role="alert">
+                    Enter a whole number from 4 to 30 for trip length, or clear it to use the brief.
+                  </p>
+                ) : null}
+              </div>
             </div>
           </div>
         </aside>
+
+        <div className="route-studio__comparison">
+          <section hidden={!routes.length} className="route-studio__dock" aria-labelledby="route-options-heading">
+            <h2 id="route-options-heading">Ranked route options <span aria-hidden="true">{routes.length}</span></h2>
+            {routes.map((route, index) => (
+              <button
+                key={route.id}
+                type="button"
+                className={
+                  route.id === activeRoute?.id
+                    ? "route-studio__route route-studio__route--active"
+                    : "route-studio__route"
+                }
+                onClick={() => setActiveRouteId(route.id)}
+                aria-pressed={route.id === activeRoute?.id}
+              >
+                <span className="route-studio__route-index">{index + 1}</span>
+                <span className="route-studio__route-label">
+                  <strong>{route.stops.filter((stop) => stop.kind === "destination").map((stop) => stop.name).join(" + ") || route.title}</strong>
+                  <small className="route-studio__route-path">{formatRouteTagline(route.tagline)}</small>
+                </span>
+                {compareFit ? <small className="route-studio__route-fit">{Math.round(route.confidence * 100)}% fit</small> : null}
+              </button>
+            ))}
+          </section>
+
+          <div className="route-studio__globe">
+            <RouteGlobe
+              routes={routes}
+              activeRouteId={activeRouteId}
+              isComposing={isPending && !activeRoute}
+              onSelectRoute={setActiveRouteId}
+              fallback={
+                <>
+                  <ResilientImage
+                    src="/editorial/route-ribbon-hero.png"
+                    alt=""
+                    fill
+                    priority
+                    sizes="(max-width: 1180px) 100vw, 55vw"
+                    className="route-journey__art"
+                  />
+                  <div className="route-journey">
+                    {isPending && !activeRoute ? (
+                      <div className="route-composition-loading" aria-hidden="true">
+                        <RouteLoadingMark />
+                        <strong>Plotting route options</strong>
+                      </div>
+                    ) : activeRoute ? (
+                      <>
+                        <h2>Your journey</h2>
+                        <ol className="route-journey__stops" aria-label="Journey in travel order">
+                          {activeRoute.stops.map((stop, index) => (
+                            <li key={`${stop.kind}-${stop.id}-${index}`}>
+                              <span className="route-journey__code">{stop.code}</span>
+                              <div><strong>{stop.name}</strong><span>{stop.kind === "origin" ? "Start" : stop.kind === "return" ? "Return" : stop.country}</span></div>
+                            </li>
+                          ))}
+                        </ol>
+                        <p>Suggested route · transport and availability need confirmation.</p>
+                      </>
+                    ) : (
+                      <div className="route-journey__empty">
+                        <h2>A good trip starts with an idea.</h2>
+                        <p>Describe yours to see a suggested journey here.</p>
+                      </div>
+                    )}
+                  </div>
+                </>
+              }
+            />
+          </div>
+        </div>
 
         <aside className="route-studio__inspector" hidden={!activeRoute}>
           {activeRoute ? (
@@ -327,17 +359,13 @@ export function PlannerWorkspace({ initialGeneration }: PlannerWorkspaceProps) {
                 />
                 <div className="route-studio__inspector-overlay" />
                 <div className="route-studio__inspector-copy">
-
                   <strong>{promotedStop?.name}</strong>
                   <span>{promotedMedia.punchline}</span>
                 </div>
               </div>
               <MediaCredit asset={promotedMedia} compact />
 
-              <section className="route-studio__inspector-section route-studio__route-overview">
-                <p className="route-studio__path">
-                  {formatRouteTagline(activeRoute.tagline)}
-                </p>
+              {inspectorWishTags.length ? <div className="route-studio__inspector-section route-studio__route-overview">
                 <div className="route-studio__tags">
                   {inspectorWishTags.map((tag) => (
                     <span key={tag}>
@@ -348,26 +376,26 @@ export function PlannerWorkspace({ initialGeneration }: PlannerWorkspaceProps) {
                     <span>+{inspectorWishOverflow}</span>
                   ) : null}
                 </div>
-              </section>
+              </div> : null}
 
               <details className="route-studio__inspector-details">
                 <summary>
                   <span>Why this route</span>
-                  <small>{activeRoute.reasons.length} signals</small>
                 </summary>
                 <div className="route-studio__inspector-details-body">
                   <div className="route-studio__reasons">
-                    {activeRoute.reasons.slice(0, 3).map((reason) => (
+                    {activeRoute.reasons.map((reason) => (
                       <p key={reason}>{reason}</p>
                     ))}
                   </div>
+                  <AIInterpretationDetails run={generation?.agentRun} />
                 </div>
               </details>
 
               <details className="route-studio__inspector-details">
                 <summary>
                   <span>Stops &amp; sources</span>
-                  <small>{destinationStops.length} stops</small>
+                  <small>{destinationStops.length} {destinationStops.length === 1 ? "stop" : "stops"}</small>
                 </summary>
                 <div className="route-studio__inspector-details-body">
                   <div className="route-studio__stops">
@@ -394,14 +422,19 @@ export function PlannerWorkspace({ initialGeneration }: PlannerWorkspaceProps) {
 
               <section className="route-studio__inspector-section route-studio__cost-breakdown">
                 <div className="route-studio__cost-header">
-                  <p className="route-studio__kicker">Route cost</p>
-                  <strong>{routePriceLabel(activeRoute)}</strong>
+                  <h2>Prices &amp; flights</h2>
+                  {hasProviderObservedPrice(activeRoute) ? <strong>{routePriceLabel(activeRoute)}</strong> : null}
                 </div>
                 <p className="route-studio__cost-status">
                   {hasProviderObservedPrice(activeRoute)
                     ? "Provider-observed snapshot · confirm current availability"
                     : "No live fare or stay inventory was queried"}
                 </p>
+                {flightSearchUrl ? (
+                  <a className="route-studio__flight-link" href={flightSearchUrl} target="_blank" rel="noopener noreferrer">
+                    Search this route on Google Flights <ArrowUpRight size={16} aria-hidden="true" />
+                  </a>
+                ) : null}
                 <details className="route-studio__cost-details">
                   <summary>
                     {hasProviderObservedPrice(activeRoute)
@@ -453,11 +486,6 @@ export function PlannerWorkspace({ initialGeneration }: PlannerWorkspaceProps) {
                   </div>
                 </details>
               </section>
-
-              {buildGoogleFlightsUrl(activeRoute.stops) ? <div className="route-studio__flight-link">
-                <a href={buildGoogleFlightsUrl(activeRoute.stops)!} target="_blank" rel="noopener noreferrer">Search this route on Google Flights ↗</a>
-                <p>Check the suggested dates, prices and availability on Google Flights.</p>
-              </div> : null}
 
               <RouteActions
                 key={activeRoute.id}

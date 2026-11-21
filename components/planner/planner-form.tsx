@@ -1,24 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
 import { wishTags } from "@/lib/site";
 import type { BudgetMode, RouteType, TripIntent, WishTag } from "@/lib/types";
 
-type PlannerFormValues = {
-  prompt: string;
-  origin: string;
-  routeType: RouteType;
-  tripLengthDays: number;
-  maxStops: number;
-  departureDate: string | null;
-  wishTags: WishTag[];
-  budgetMode: BudgetMode;
+export type PlannerPreferences = {
+  origin?: string;
+  routeType?: RouteType;
+  tripLength?: string;
+  maxStops?: number;
+  departureDate?: string;
+  wishTags?: WishTag[];
+  budgetMode?: BudgetMode;
 };
 
 type PlannerFormProps = {
-  initialIntent: TripIntent;
-  onChange: (values: Omit<PlannerFormValues, "prompt">) => void;
+  defaults: TripIntent;
+  preferences: PlannerPreferences;
+  invalidLength: boolean;
+  disabled: boolean;
+  onChange: (values: PlannerPreferences) => void;
+  onReset: () => void;
 };
 
 const maxStopOptions = [
@@ -46,53 +47,32 @@ function formatWishLabel(tag: WishTag) {
   return tag.replaceAll("-", " ");
 }
 
-export function PlannerForm({ initialIntent, onChange }: PlannerFormProps) {
-  const [origin, setOrigin] = useState(initialIntent.origin.label);
-  const [routeType, setRouteType] = useState<RouteType>(initialIntent.routeType);
-  const [tripLengthDays, setTripLengthDays] = useState(initialIntent.tripLengthDays);
-  const [maxStops, setMaxStops] = useState(initialIntent.maxStops);
-  const [departureDate, setDepartureDate] = useState(initialIntent.departureDate ?? "");
-  const [budgetMode, setBudgetMode] = useState<BudgetMode>(initialIntent.budgetMode);
-  const [selectedTags, setSelectedTags] = useState<WishTag[]>(initialIntent.wishTags);
-
-  useEffect(() => {
-    setOrigin(initialIntent.origin.label);
-    setRouteType(initialIntent.routeType);
-    setTripLengthDays(initialIntent.tripLengthDays);
-    setMaxStops(initialIntent.maxStops);
-    setDepartureDate(initialIntent.departureDate ?? "");
-    setBudgetMode(initialIntent.budgetMode);
-    setSelectedTags(initialIntent.wishTags);
-  }, [initialIntent]);
-
-  useEffect(() => {
-    onChange({
-      origin,
-      routeType,
-      tripLengthDays,
-      maxStops,
-      departureDate: departureDate || null,
-      wishTags: selectedTags,
-      budgetMode
-    });
-  }, [origin, routeType, tripLengthDays, maxStops, departureDate, selectedTags, budgetMode, onChange]);
+export function PlannerForm({ defaults, preferences, invalidLength, disabled, onChange, onReset }: PlannerFormProps) {
+  const routeType = preferences.routeType ?? defaults.routeType;
+  const maxStops = preferences.maxStops ?? defaults.maxStops;
+  const budgetMode = preferences.budgetMode ?? defaults.budgetMode;
+  const selectedTags = preferences.wishTags ?? [];
+  const hasOverrides = Boolean(
+    preferences.origin?.trim() || preferences.tripLength || preferences.departureDate ||
+    preferences.routeType || preferences.budgetMode || preferences.maxStops !== undefined || selectedTags.length
+  );
 
   function toggleTag(tag: WishTag) {
-    setSelectedTags((current) =>
-      current.includes(tag) ? current.filter((value) => value !== tag) : [...current, tag]
-    );
+    onChange({ wishTags: selectedTags.includes(tag) ? selectedTags.filter((value) => value !== tag) : [...selectedTags, tag] });
   }
 
   return (
-    <div className="route-studio-form">
+    <fieldset className="route-studio-form route-studio-form__fieldset" disabled={disabled} aria-label="Trip preferences">
+      <p className="route-studio__notice">Use these controls to override the brief or add interests.</p>
       <div className="route-studio-form__grid">
         <label className="route-studio-form__field route-studio-form__field--wide" htmlFor="planner-origin">
           <span>Origin</span>
           <input
             id="planner-origin"
-            value={origin}
+            value={preferences.origin ?? ""}
+            placeholder={defaults.origin.label}
             maxLength={80}
-            onChange={(event) => setOrigin(event.target.value)}
+            onChange={(event) => onChange({ origin: event.target.value })}
           />
         </label>
 
@@ -103,15 +83,12 @@ export function PlannerForm({ initialIntent, onChange }: PlannerFormProps) {
               id="planner-trip-length"
               min={4}
               max={30}
-              required
               type="number"
-              value={tripLengthDays}
-              onChange={(event) => {
-                const nextValue = event.target.valueAsNumber;
-                if (Number.isFinite(nextValue)) {
-                  setTripLengthDays(Math.min(30, Math.max(4, nextValue)));
-                }
-              }}
+              value={preferences.tripLength ?? ""}
+              placeholder={String(defaults.tripLengthDays)}
+              aria-invalid={invalidLength || undefined}
+              aria-describedby={invalidLength ? "planner-trip-length-error" : undefined}
+              onChange={(event) => onChange({ tripLength: event.target.value })}
             />
             <small>days</small>
           </div>
@@ -122,8 +99,8 @@ export function PlannerForm({ initialIntent, onChange }: PlannerFormProps) {
           <input
             id="planner-departure-date"
             type="date"
-            value={departureDate}
-            onChange={(event) => setDepartureDate(event.target.value)}
+            value={preferences.departureDate ?? ""}
+            onChange={(event) => onChange({ departureDate: event.target.value })}
           />
           <small>Optional</small>
         </label>
@@ -141,7 +118,7 @@ export function PlannerForm({ initialIntent, onChange }: PlannerFormProps) {
                     ? "route-studio-form__segment route-studio-form__segment--active"
                     : "route-studio-form__segment"
                 }
-                onClick={() => setRouteType(option.value)}
+                onClick={() => onChange({ routeType: option.value })}
               >
                 <strong>{option.label}</strong>
                 <small>{option.hint}</small>
@@ -163,7 +140,7 @@ export function PlannerForm({ initialIntent, onChange }: PlannerFormProps) {
                     ? "route-studio-form__segment route-studio-form__segment--active"
                     : "route-studio-form__segment"
                 }
-                onClick={() => setMaxStops(option.value)}
+                onClick={() => onChange({ maxStops: option.value })}
               >
                 <strong>{option.label}</strong>
                 <small>{option.hint}</small>
@@ -185,7 +162,7 @@ export function PlannerForm({ initialIntent, onChange }: PlannerFormProps) {
                     ? "route-studio-form__segment route-studio-form__segment--active"
                     : "route-studio-form__segment"
                 }
-                onClick={() => setBudgetMode(option.value)}
+                onClick={() => onChange({ budgetMode: option.value })}
               >
                 <strong>{option.label}</strong>
                 <small>{option.hint}</small>
@@ -215,6 +192,14 @@ export function PlannerForm({ initialIntent, onChange }: PlannerFormProps) {
           ))}
         </div>
       </fieldset>
-    </div>
+      <button
+        type="button"
+        className="route-studio-form__wish planner-preferences-reset"
+        aria-disabled={!hasOverrides || undefined}
+        onClick={() => { if (hasOverrides) onReset(); }}
+      >
+        Reset to brief
+      </button>
+    </fieldset>
   );
 }

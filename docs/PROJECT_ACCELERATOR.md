@@ -22,7 +22,7 @@ Result:
 - `npm run verify:migrations`: passed, 8 migration files.
 - `npm run lint`: passed.
 - `npm run build`: passed with Next.js 15.5.22, including type validation.
-- `npm audit --omit=dev`: last checked 2026-08-22; zero known vulnerabilities then.
+- `npm audit --omit=dev`: checked 2026-11-06; 5 advisories remain (3 high, 2 critical).
 
 Build routes currently include:
 - public pages: `/`, `/planner`, `/saved`, `/share/[slug]`, `/auth`, `/account`, `/privacy`, `/terms`
@@ -97,7 +97,7 @@ Build routes currently include:
   behavior are covered; manual screen-reader and broader multi-browser QA remain.
 
 ## Current Phase Status
-Last audited: 2026-08-01.
+Last audited: 2026-11-06.
 
 | Phase | Status | Reason |
 | --- | --- | --- |
@@ -112,6 +112,40 @@ Last audited: 2026-08-01.
 | 8. Polish And Launch Prep | Complete | The verified Vercel demo, serverless-safe golden path, no-placeholder audit, screenshots, deployment/environment checklist, demo walkthrough, trust-boundary diagram, and case study are committed. |
 
 ## Active Development Lane
+Phase 6 design-fit update (2026-11-13): Algorithm/AI controls now follow the
+prompt-first product flow and the incumbent festival segmented-control system.
+Mode descriptions and help are readable; AI fallback names the actual method;
+model/usage details are nested inside route reasoning. Product/design docs
+record the same behavior. Verified desktop (1440×1000) and mobile (390×844) in
+Browser, 159 unit/eval tests, 28 Chromium tests, typecheck, lint, and build.
+
+Phase 6 AI-mode update (2026-11-13): Algorithm mode remains the default and never
+calls a model. Optional AI mode now has a real OpenAI Responses adapter for
+semantic interests/vibe, strict output validation, timeout/refusal/error fallback,
+per-result usage reporting, and actual-mode disclosure. It requires explicit
+server configuration and request selection, plus managed sign-in in production.
+Tests/CI and public preview reconstruction cannot activate live model calls.
+Verification: 33 unit/eval files, 158 tests; all 28 Chromium tests; lint and
+production build pass. Live model traffic was mocked, not paid/live verified.
+Durable usage accounting and distributed spend quotas remain rollout work.
+See `docs/ENVIRONMENT.md` for local activation.
+
+Phase 6 update (2026-11-13): `wild-route-search-1` now searches single destinations
+and ordered pairs rather than adjacent catalog entries. Origin geography,
+preference coverage, budget sensitivity, travel burden, and destination-day
+heuristics affect the result. Scores expose their components; missing wishes and
+time compromises are disclosed, and confidence reflects fit/data quality.
+Preview shares retain the selected sequence even when alternatives share the
+same highlighted stop. This is an executable deterministic algorithm; the
+optional AI interpretation adapter is now implemented but disabled by default,
+and provider-confirmed inventory remains unavailable.
+
+Verification for this task: 31 unit/eval files with 138 tests pass;
+`npm run lint`, `npm run build`, and all four Chromium golden-path tests pass.
+The browser checks cover generation, computed reasoning, compare/save/publish,
+public share, and external flight handoff. Detailed scoring assumptions and
+unsupported prompt constraints are in `docs/AI_AND_ROUTE_GENERATION.md`.
+
 The fastest useful lane is not adding live AI. It is hardening the existing product loop:
 
 `prompt -> generated routes -> persisted generation -> save -> publish -> share page -> handoff -> account/export/delete`

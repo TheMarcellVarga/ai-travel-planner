@@ -124,6 +124,7 @@ test("planner keeps header, route cards, and reading surfaces collision-free", a
     const header = document.querySelector(".site-header")!.getBoundingClientRect();
     const summary = document.querySelector(".route-studio__summary")!.getBoundingClientRect();
     const dock = document.querySelector(".route-studio__dock")!;
+    const globe = document.querySelector(".route-studio__globe")!;
     const inspector = document.querySelector(".route-studio__inspector")!;
 
     return {
@@ -131,13 +132,20 @@ test("planner keeps header, route cards, and reading surfaces collision-free", a
       summaryTop: summary.top,
       dockClientWidth: dock.clientWidth,
       dockScrollWidth: dock.scrollWidth,
+      dockBottom: dock.getBoundingClientRect().bottom,
+      globeTop: globe.getBoundingClientRect().top,
       inspectorOverflow: getComputedStyle(inspector).overflow
     };
   });
 
   expect(mobileLayout.headerBottom).toBeLessThanOrEqual(mobileLayout.summaryTop);
   expect(mobileLayout.dockScrollWidth).toBeLessThanOrEqual(mobileLayout.dockClientWidth + 1);
+  expect(mobileLayout.dockBottom).toBeLessThanOrEqual(mobileLayout.globeTop);
   expect(mobileLayout.inspectorOverflow).toBe("visible");
+
+  await expect.poll(() => page.locator(".route-studio__controls-reveal").evaluate(
+    (panel) => panel.getBoundingClientRect().height
+  )).toBe(0);
 
   await page.getByRole("button", { name: "Route controls" }).click();
 
@@ -158,6 +166,17 @@ test("planner keeps header, route cards, and reading surfaces collision-free", a
   expect(mobileControls.height).toBeLessThan(1000);
   expect(mobileControls.shapeColumns).toBe(2);
   expect(mobileControls.stopColumns).toBe(3);
+
+  const brief = page.getByLabel("What kind of trip?");
+  await brief.fill("Draft brief while comparing routes");
+  const alternative = page.getByRole("region", { name: "Ranked route options" }).getByRole("button").nth(1);
+  await alternative.scrollIntoViewIfNeeded();
+  await alternative.press("Space");
+  await expect(alternative).toHaveAttribute("aria-pressed", "true");
+  await expect(alternative).toBeFocused();
+  await expect(alternative).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Route controls" })).toHaveAttribute("aria-expanded", "true");
+  await expect(brief).toHaveValue("Draft brief while comparing routes");
 });
 
 test("sign-in and demo access keep a professional type scale", async ({

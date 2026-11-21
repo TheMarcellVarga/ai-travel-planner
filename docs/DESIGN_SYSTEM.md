@@ -47,6 +47,22 @@ Avoid:
 - The 2D/list fallback must be first-class.
 - Use badges for wish tags and confidence, but do not rely on color alone.
 
+## Planning Mode Controls
+- Reuse the planner's existing segmented-control shape, lime selection, dark
+  inactive surface, paper text, and focus treatment. Scope mode-specific styles
+  so compact preference controls elsewhere retain their intended treatment.
+- Place the choice after the travel brief and before composition. Keep its
+  supporting labels visible: “No AI usage” and “Brief interpretation.”
+- Treat unavailable AI as a disabled secondary choice with adjacent readable
+  help. Hover must not make a disabled choice look actionable.
+- Mode help and actual-method text use readable body type (13px minimum at the
+  default root size), not the small operational-notice style.
+- Use plain travel-planning language in the primary flow. Put model names,
+  token counts, and interpretation confidence inside “Why this route” →
+  “AI details,” using existing disclosures rather than another inspector panel.
+- Actual AI fallback uses the existing warm caution color and explicit text;
+  color alone never communicates whether AI ran.
+
 ## Motion
 - Use motion for route reveals, globe arcs, hover depth, and page-load staging.
 - Respect reduced-motion preferences.

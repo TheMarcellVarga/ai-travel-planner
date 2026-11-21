@@ -17,6 +17,7 @@ export default defineConfig({
   webServer: {
     command: `npm run dev -- --hostname 127.0.0.1 --port ${port}`,
     env: {
+      ROUTE_AI_ENABLED: "false",
       ROUTE_DESTINATION_MODE: "fixture",
       ROUTE_MEDIA_MODE: "fixture"
     },

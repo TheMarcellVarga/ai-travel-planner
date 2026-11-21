@@ -1,6 +1,29 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+test("algorithm mode works with AI disabled and reports the actual execution mode", async ({ page }) => {
+  await page.goto("/planner");
+  await expect(page.getByRole("button", { name: "Algorithm mode", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "AI mode", exact: true })).toBeDisabled();
+  await expect(page.getByText("AI is unavailable here. Algorithm planning works without it.")).toBeVisible();
+  await expect(page.getByText("Brief interpretation", { exact: true })).toBeVisible();
+  const brief = await page.getByLabel("What kind of trip?").boundingBox();
+  const mode = await page.getByRole("group", { name: "Planning mode", exact: true }).boundingBox();
+  expect(brief!.y).toBeLessThan(mode!.y);
+  await page.getByLabel("What kind of trip?").fill("A 5-day one-way hiking trip from Lisbon with direct only and a cheap budget.");
+  const responsePromise = page.waitForResponse((response) => response.url().endsWith("/api/trips/plan") && response.request().method() === "POST");
+  await page.getByRole("button", { name: "Compose new routes" }).click();
+  const response = await responsePromise;
+  expect(response.request().postDataJSON().mode).toBe("algorithm");
+  const result = await response.json();
+  expect(result.agentRun).toMatchObject({ mode: "deterministic", executedMode: "algorithm" });
+  expect(result.tripIntent).toMatchObject({
+    origin: { code: "LIS" }, routeType: "one_way", tripLengthDays: 5, maxStops: 0, budgetMode: "value"
+  });
+  await expect(page.getByText("Planned with Algorithm. No AI usage.")).toBeVisible();
+  await expect(page.locator("main h1")).toBeFocused();
+});
+
 test("demo user can plan, compare, save, publish, and continue to providers", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/auth");
@@ -45,14 +68,44 @@ test("demo user can plan, compare, save, publish, and continue to providers", as
 });
 
 test("planner failure keeps the brief available for retry", async ({ page }) => {
-  await page.route("**/api/trips/plan", route => route.fulfill({ status: 503, json: { error: "Unavailable" } }));
+  let releaseRequest!: () => void;
+  const responseReady = new Promise<void>((resolve) => { releaseRequest = resolve; });
+  await page.route("**/api/trips/plan", async (route) => {
+    await responseReady;
+    await route.fulfill({ status: 503, json: { error: "Unavailable" } });
+  });
   await page.goto("/planner");
   const prompt = page.getByLabel("What kind of trip?");
   await prompt.fill("Hiking from Singapore");
-  await page.getByRole("button", { name: "Compose new routes" }).click();
+  await page.getByText("Trip preferences", { exact: true }).click();
+  const days = page.getByRole("spinbutton", { name: "Trip length days" });
+  const compose = page.getByRole("button", { name: "Compose new routes" });
+  await days.fill("3");
+  await expect(days).toHaveValue("3");
+  await expect(compose).toBeDisabled();
+  await days.fill("");
+  await expect(days).toHaveValue("");
+  await expect(compose).toBeEnabled();
+  try {
+    const before = await prompt.boundingBox();
+    await prompt.press("Enter");
+    await expect(page.getByRole("button", { name: "Composing routes…" })).toBeDisabled();
+    await expect(prompt).toBeFocused();
+    await expect(prompt).toHaveAttribute("readonly", "");
+    expect((await prompt.boundingBox())?.height).toBe(before?.height);
+  } finally {
+    releaseRequest();
+  }
   await expect(page.locator(".route-studio__error")).toContainText("try again");
   await expect(prompt).toHaveValue("Hiking from Singapore");
-  await expect(page.getByRole("button", { name: "Compose new routes" })).toBeEnabled();
+  await expect(prompt).toBeFocused();
+  await expect(compose).toBeEnabled();
+  await days.fill("7");
+  const reset = page.getByRole("button", { name: "Reset to brief" });
+  await reset.click();
+  await expect(days).toHaveValue("");
+  await expect(reset).toBeFocused();
+  await expect(reset).toBeDisabled();
 });
 
 test("Enter submits a valid trip brief and Shift+Enter adds a line", async ({ page }) => {
@@ -80,7 +133,12 @@ test("selected routes retain reasoning, source attribution, and honest price sta
   await page.getByText("Trip preferences", { exact: true }).click();
   await page.getByRole("textbox", { name: "Origin", exact: true }).fill("Lisbon");
   await page.getByRole("spinbutton", { name: "Trip length days" }).fill("10");
+  const responsePromise = page.waitForResponse((response) => response.url().endsWith("/api/trips/plan") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Compose new routes" }).click();
+  const planned = await (await responsePromise).json();
+  expect(planned.routes[0].optimization.algorithmVersion).toBe("wild-route-search-1");
+  expect(planned.routes[0].optimization.matchedWishTags).toEqual(expect.arrayContaining(["surf", "hiking"]));
+  expect(planned.routes[0].score).toBeCloseTo(Object.values(planned.routes[0].optimization.components as Record<string, number>).reduce((sum, value) => sum + value, 0), 2);
 
   const routes = page.getByRole("region", { name: "Ranked route options" }).getByRole("button");
   await expect(routes).toHaveCount(4);
@@ -90,6 +148,8 @@ test("selected routes retain reasoning, source attribution, and honest price sta
   const details = page.locator(".route-studio__inspector-details");
   await details.nth(0).locator("summary").click();
   await expect(page.locator(".route-studio__reasons p").first()).toBeVisible();
+  await expect(page.locator(".route-studio__reasons")).toContainText("planning heuristic");
+  await expect(page.locator(".route-studio__reasons")).toContainText("Compared");
   await details.nth(1).locator("summary").click();
   await expect(page.locator(".route-studio__stops .media-credit").first()).toBeAttached();
 

@@ -214,7 +214,61 @@ Acceptance gate:
 ## Phase 6: Real Data And AI Hardening
 Status: in progress.
 
+### Active task: Explainable route optimization (2026-11-13)
+Status: implemented and verified; the remaining live-model/provider rollout
+items keep Phase 6 in progress.
+Primary skill: `route-generation-ai`; support: `travel-product-guardrails`.
+Goal: replace adjacent-list composition with bounded deterministic search over
+single destinations and ordered pairs. Rank whole routes using preference
+coverage, catalog cost sensitivity, activity, geographic travel burden, and pace.
+Keep the existing v1 convention: direct-only allows one destination; positive
+`maxStops` allows up to two destination stops. This describes itinerary shape,
+not confirmed nonstop flight service.
+Files: `lib/planner/route-optimizer*`, intent/generation/schema/types, fixture
+stay-night allocation, and public snapshot mapping.
+Acceptance: origins and trip duration affect rankings; duplicate/origin stops
+and reverse-route duplicates are excluded; short windows prefer fewer stops;
+score components and heuristic assumptions are inspectable. Missing preferences
+and time-infeasible catalogs produce disclosed compromises, never feasibility
+guarantees. Prompt-only origin and budget interpretation use known metadata.
+Verification: unit tests, route evals, lint, build, and planner browser journey.
+No model or paid data calls are required or enabled by this task.
+
 Primary skills: `route-generation-ai`, `security-review-travel`.
+
+### Active task: Algorithm and AI modes (2026-11-13)
+Status: implemented; mocked unit/API/UI tests, Chromium suite, lint, and build pass.
+Live paid requests remain disabled and were not part of verification.
+Primary skill: `route-generation-ai`; support: `security-review-travel`,
+`nextjs-travel-ui`, and OpenAI Docs.
+Goal: make algorithm mode the no-model default and add an explicitly selected,
+server-gated OpenAI Responses adapter for semantic travel-brief interpretation.
+AI may infer catalog wish tags and vibe. Deterministic code retains origin,
+duration, stops, budget, coordinates, scores, safety caveats, and entitlements.
+Files: planner AI adapter/config, composition agent, planning API, planner page/UI,
+types/schema, tests, environment and AI/API docs.
+Acceptance: no model calls in algorithm mode or tests/CI; strict structured
+outputs; bounded timeout/output; usage metadata; explicit actual-mode/fallback
+disclosure. Production AI requires a managed authenticated user; development may
+use explicitly enabled server credentials. Public share reconstruction always
+uses algorithm mode. Usage is returned with the run; durable usage billing is
+deferred. No live paid call is part of verification.
+Verification: mocked adapter/pipeline/API tests, evals, build/lint, browser checks.
+
+Design-system refinement (2026-11-13): primary `nextjs-travel-ui`; support
+`travel-product-guardrails` and Impeccable polish. Keep the brief first, reuse
+segmented controls, expose readable availability/cost help, disclose actual
+execution, and place AI telemetry inside route reasoning. Acceptance: matching
+desktop/mobile styling, visible disabled/active/fallback states, keyboard access,
+and no change to mode defaults or domain constraints. Verify UI tests, Chromium
+layout/accessibility checks, typecheck/lint/build, and browser screenshots.
+
+Planner usability follow-up (2026-11-20): use `nextjs-travel-ui` with
+`travel-product-guardrails` for the planner form and browser journey. Untouched
+controls follow the brief, explicit edits persist, and invalid duration inputs
+are editable. The form remains visible during loading, results receive focus on
+success, and retry keeps the brief available. Verify desktop and mobile in
+Browser plus regression tests for brief precedence, slow loading, and retry.
 
 Deliverables:
 - provider adapter contracts for flights/stays/maps/weather/travel advisories where selected

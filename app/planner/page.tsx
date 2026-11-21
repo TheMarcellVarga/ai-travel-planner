@@ -1,5 +1,6 @@
 import { PlannerWorkspace } from "@/components/planner/planner-workspace";
 import { getCurrentUser } from "@/lib/auth";
+import { getAIAvailability } from "@/lib/planner/ai/intent-provider.server";
 import {
   getLatestGenerationForUser
 } from "@/lib/store/demo-store";
@@ -14,5 +15,6 @@ export default async function PlannerPage() {
       ? await getLatestGenerationForUserFromDatabase(user.id)
       : null) ?? getLatestGenerationForUser(user.id);
 
-  return <PlannerWorkspace initialGeneration={existingGeneration} />;
+  const aiAvailability = getAIAvailability(user?.authMode);
+  return <PlannerWorkspace initialGeneration={existingGeneration} aiAvailable={aiAvailability.available} aiUnavailableReason={aiAvailability.reason} />;
 }
