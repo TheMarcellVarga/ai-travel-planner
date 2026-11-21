@@ -69,6 +69,22 @@ instead of logging request bodies, raw errors, or provider payloads.
 - If data is missing, say so.
 
 ## Guarded Agent Rules
+- AI requires an explicit request mode plus `ROUTE_AI_ENABLED=true` and a
+  private `OPENAI_API_KEY`. Production additionally requires managed sign-in;
+  demo cookies do not authorize paid production calls. Local development can
+  opt in without managed sign-in. Tests and CI disable runtime calls.
+- Only the travel brief is sent to OpenAI. The UI discloses this before AI
+  selection. Requests use `store: false`; no claim is made about all provider
+  retention policies. Profiles, auth/session data, database credentials, and
+  billing identifiers never enter the adapter.
+- Strict structured outputs accept only catalog interests, a vibe enum, and
+  bounded interpretation confidence. Raw model text and provider errors are not
+  rendered or logged. Deterministic caveats and explicit controls survive.
+- A 10-second timeout, output-token cap, no automatic retries, existing
+  entitlements, and a stricter process-local AI rate policy bound this slice.
+  Shared quotas and durable spend accounting remain prerequisites for scaling.
+- Public share reads and demo preview reconstruction always use algorithm mode;
+  browsing a share cannot trigger paid model use.
 - The composition agent is an orchestration boundary, not an autonomous
   chatbot. It may interpret preferences and explain a route, but deterministic
   code owns coordinates, stop limits, ordering, budget arithmetic, licensing,

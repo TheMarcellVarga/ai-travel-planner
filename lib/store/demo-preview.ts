@@ -13,6 +13,7 @@ const demoShareRecipeSchema = z
     version: z.literal(1),
     intent: tripIntentSchema.omit({ prompt: true }),
     promotedStopId: z.string().min(1).max(80),
+    destinationIds: z.array(z.string().min(1).max(80)).min(1).max(2).optional(),
     publishedAt: z.string().datetime()
   })
   .strict();
@@ -32,6 +33,7 @@ export function createDemoShareSlug(intent: TripIntent, route: RouteOption) {
       exclusions: intent.exclusions
     },
     promotedStopId: route.promotedStopId,
+    destinationIds: route.stops.filter((stop) => stop.kind === "destination").map((stop) => stop.id),
     publishedAt: new Date().toISOString()
   });
   const token = Buffer.from(JSON.stringify(recipe), "utf8").toString("base64url");
@@ -62,9 +64,10 @@ export async function resolveDemoShare(slug: string): Promise<{
     const generation = await planTrip({
       ...recipe.intent,
       prompt: "Published demo route recipe."
-    });
+    }, undefined, { mode: "algorithm" });
     const route = generation.routes.find(
-      (candidate) => candidate.promotedStopId === recipe.promotedStopId
+      (candidate) => candidate.promotedStopId === recipe.promotedStopId &&
+        (!recipe.destinationIds || JSON.stringify(candidate.stops.filter((stop) => stop.kind === "destination").map((stop) => stop.id)) === JSON.stringify(recipe.destinationIds))
     );
 
     if (!route) {

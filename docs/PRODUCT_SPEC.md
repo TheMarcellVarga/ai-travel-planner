@@ -14,7 +14,9 @@ Wild Route turns vague adventure travel ideas into ranked, shareable multi-stop 
 - Primary route style: round-trip adventure routes by default, with explicit one-way routes supported; never package vacations.
 - Default demo origin: Singapore.
 - Launch backend: Next.js App Router with Supabase Auth/Postgres/RLS, Stripe Billing, and Resend-compatible email.
-- Launch route engine: deterministic route generation with clear confidence/reasoning; live AI is optional later and not required for Phase 1.
+- Route engine: Algorithm mode is the default, with no model usage. Optional
+  configured AI interprets interests/vibe before the same deterministic route
+  optimizer runs. AI is not required to explore the product.
 - Booking model: external provider handoff only. Wild Route does not sell flights, hotels, insurance, visas, or tours.
 - Free-plan product rule: exactly one promoted stop per generated route.
 - Safety stance: never present route output as safety, visa, immigration, legal, health, weather, or emergency advice.
@@ -72,6 +74,9 @@ Use this exact demo flow until the product scope changes:
 
 ## Core Inputs
 - `prompt`: free-text travel idea.
+- `mode`: `algorithm` by default or explicitly selected `ai` when available.
+  AI selection discloses brief sharing and possible provider usage charges;
+  algorithm planning remains subject to normal plan limits.
 - `origin`: city or airport.
 - `routeType`: `round_trip` by default or explicit `one_way`.
 - `tripLengthDays`: total travel window.
@@ -91,6 +96,19 @@ Use this exact demo flow until the product scope changes:
 - reasons
 - booking links
 - persistence IDs for save/share/handoff flows
+- actual planning method and a visible explanation if AI falls back to Algorithm
+
+## Planning Mode Experience
+- The travel brief comes before the mode choice. Writing a trip idea is the
+  primary task; technical configuration stays outside the planning flow.
+- Algorithm is always the initial selection. An AI-assisted previous result
+  does not opt a new request into paid model usage.
+- Unavailable AI stays visible with an explanation; Algorithm remains usable.
+- Result status names the method that actually produced the result. AI
+  interpretation confidence is distinct from route fit and travel feasibility.
+- Model identity, token usage, and detailed assumptions live inside the route
+  reasoning disclosure. Both modes retain the same data-freshness, price,
+  ownership, entitlement, and external-booking boundaries.
 
 ## Entitlements
 Free plan:

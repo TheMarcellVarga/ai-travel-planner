@@ -1,5 +1,12 @@
 import { createTripGeneration } from "@/lib/planner/generate-routes";
 import {
+  aiInterpretationSchema,
+  getAIAvailability,
+  getRuntimeAIProvider,
+  type AIIntentProvider,
+  type AIResult
+} from "@/lib/planner/ai/intent-provider.server";
+import {
   enrichRoutesWithMedia,
   getRouteMediaProvider,
   type RouteMediaCache
@@ -16,15 +23,14 @@ import { resolveRouteProvider } from "@/lib/planner/providers/resolve-provider";
 import type { RouteDataProvider } from "@/lib/planner/providers/types";
 import type { RouteMediaProvider } from "@/lib/planner/providers/media-provider";
 import { tripGenerationSchema } from "@/lib/planner/schema";
-import type { TripGeneration, TripIntent } from "@/lib/types";
+import type { AgentRunMetadata, AppUser, PlannerMode, TripGeneration, TripIntent } from "@/lib/types";
 
 const AGENT_VERSION = "wild-route-composition-0.1";
 
-function requestedAgentMode() {
-  return process.env.ROUTE_AGENT_MODE === "model" ? "model" : "deterministic";
-}
-
 export type RouteCompositionAgentOptions = {
+  mode?: PlannerMode;
+  authMode?: AppUser["authMode"];
+  aiProvider?: AIIntentProvider;
   destinationProvider?: RouteDataProvider;
   priceProvider?: RoutePriceProvider;
   mediaProvider?: RouteMediaProvider;
@@ -40,11 +46,53 @@ export class RouteCompositionAgent {
     const destinationProvider = options.destinationProvider ?? getRouteDataProvider();
     const priceProvider = options.priceProvider ?? getRoutePriceProvider();
     const mediaProvider = options.mediaProvider ?? getRouteMediaProvider();
-    const requestedMode = requestedAgentMode();
+    const requestedMode = options.mode === "ai" ? "model" : "deterministic";
+    const aiMetadata: Partial<AgentRunMetadata> = { executedMode: "algorithm" };
+    let activeIntent = intent;
 
     try {
-      const providerSnapshot = await resolveRouteProvider(destinationProvider, intent);
-      const generation = createTripGeneration(intent, providerSnapshot);
+      if (requestedMode === "model") {
+        const provider = options.aiProvider ?? getRuntimeAIProvider(options.authMode);
+        let result: AIResult;
+        try {
+          result = provider
+            ? await provider.interpret(intent.prompt)
+            : { status: "fallback", reason: getAIAvailability(options.authMode).reason ?? "disabled" };
+        } catch {
+          result = { status: "fallback", reason: "provider_error" };
+        }
+        aiMetadata.modelId = result.modelId;
+        aiMetadata.usage = result.usage;
+        if (result.status === "complete") {
+          const interpreted = aiInterpretationSchema.safeParse(result.interpretation);
+          if (interpreted.success && interpreted.data.confidence >= 0.55) {
+            activeIntent = {
+              ...intent,
+              wishTags: Array.from(new Set([...intent.wishTags, ...interpreted.data.wishTags])),
+              vibe: interpreted.data.vibe
+            };
+            aiMetadata.executedMode = "ai";
+            aiMetadata.modelConfidence = interpreted.data.confidence;
+            aiMetadata.assumptions = [
+              "AI interpreted the brief into supported interests; explicit controls and safety caveats remain unchanged.",
+              "Coordinates, route order, scores, costs, and highlighted-stop limits are computed by deterministic code.",
+              "Model confidence describes interpretation certainty, not safety, availability, or route feasibility."
+            ];
+          } else {
+            aiMetadata.fallbackReason = interpreted.success ? "low_confidence" : "invalid_output";
+          }
+        } else {
+          aiMetadata.fallbackReason = result.reason;
+        }
+      }
+      const providerSnapshot = await resolveRouteProvider(destinationProvider, activeIntent);
+      const generation = createTripGeneration(activeIntent, providerSnapshot);
+      if (aiMetadata.executedMode === "ai") {
+        for (const route of generation.routes) {
+          if (route.optimization) route.optimization.assumptions[0] =
+            "AI interpreted interests; deterministic search ranks and orders catalog destinations.";
+        }
+      }
       const pricedRouteResults = await Promise.all(
         generation.routes.map(async (route) => {
           const destinations = route.stops
@@ -53,9 +101,9 @@ export class RouteCompositionAgent {
             .filter((destination): destination is NonNullable<typeof destination> => Boolean(destination));
           let price: RoutePriceResult;
           try {
-            price = await priceProvider.getPrice({ intent, destinations });
+            price = await priceProvider.getPrice({ intent: activeIntent, destinations });
           } catch {
-            const fallbackPrice = await fixtureRoutePriceProvider.getPrice({ intent, destinations });
+            const fallbackPrice = await fixtureRoutePriceProvider.getPrice({ intent: activeIntent, destinations });
             price = {
               ...fallbackPrice,
               status: "partial" as const,
@@ -101,6 +149,10 @@ export class RouteCompositionAgent {
       const pricePartial = pricedRouteResults.some(
         ({ status }) => status === "partial" || status === "unavailable"
       );
+      const constraintCompromise = routes.some((route) =>
+        route.optimization?.paceStatus === "insufficient_time" ||
+        Boolean(route.optimization?.unmatchedWishTags.length)
+      );
 
       return tripGenerationSchema.parse({
         ...generation,
@@ -109,14 +161,15 @@ export class RouteCompositionAgent {
           mode: requestedMode,
           agentVersion: AGENT_VERSION,
           status:
-            requestedMode === "model"
+            requestedMode === "model" && aiMetadata.executedMode !== "ai"
               ? "fallback"
               : providerSnapshot.status === "unavailable" ||
                   providerSnapshot.status === "partial" ||
-                  pricePartial
+                  pricePartial || constraintCompromise
                 ? "partial"
                 : "complete",
-          latencyMs: Date.now() - startedAt
+          latencyMs: Date.now() - startedAt,
+          ...aiMetadata
         }
       });
     } catch {
@@ -131,7 +184,10 @@ export class RouteCompositionAgent {
           mode: requestedMode,
           agentVersion: AGENT_VERSION,
           status: "fallback",
-          latencyMs: Date.now() - startedAt
+          latencyMs: Date.now() - startedAt,
+          ...aiMetadata,
+          executedMode: "algorithm",
+          ...(requestedMode === "model" ? { fallbackReason: aiMetadata.fallbackReason ?? "provider_error" } : {})
         }
       });
     }

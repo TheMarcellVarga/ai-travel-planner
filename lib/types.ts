@@ -94,12 +94,28 @@ export type RouteMediaAsset = {
   fetchedAt: string;
 };
 
+export type PlannerMode = "algorithm" | "ai";
+
+export type AIUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+};
+
+export type AIFallbackReason = "disabled" | "not_configured" | "sign_in_required" |
+  "timeout" | "invalid_output" | "refused" | "provider_error" | "low_confidence";
+
 export type AgentRunMetadata = {
   mode: "deterministic" | "model";
   agentVersion: string;
   status: "complete" | "partial" | "fallback";
   latencyMs: number;
   modelId?: string;
+  executedMode?: PlannerMode;
+  fallbackReason?: AIFallbackReason;
+  modelConfidence?: number;
+  usage?: AIUsage;
+  assumptions?: string[];
 };
 
 export type BookingLink = {
@@ -126,6 +142,26 @@ export type RouteDataSource = {
   assumptions: string[];
 };
 
+export type RouteOptimization = {
+  algorithmVersion: "wild-route-search-1";
+  candidatesEvaluated: number;
+  distanceKm: number;
+  travelHoursEstimate: number;
+  destinationDays: number;
+  paceStatus: "within_heuristic" | "insufficient_time";
+  matchedWishTags: WishTag[];
+  unmatchedWishTags: WishTag[];
+  components: {
+    wishes: number;
+    activity: number;
+    budget: number;
+    variety: number;
+    travel: number;
+    pace: number;
+  };
+  assumptions: string[];
+};
+
 export type RouteOption = {
   id: string;
   title: string;
@@ -145,6 +181,7 @@ export type RouteOption = {
   wishTags: WishTag[];
   stops: RouteStop[];
   bookingLinks: BookingLink[];
+  optimization?: RouteOptimization;
 };
 
 export type TripGeneration = {
@@ -224,6 +261,7 @@ export type PublicRouteSnapshot = Pick<
   | "reasons"
   | "wishTags"
   | "stops"
+  | "optimization"
 >;
 
 export type PublicSharedRoute = {

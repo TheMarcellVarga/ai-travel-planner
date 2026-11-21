@@ -9,6 +9,25 @@ export function createPublicRouteSnapshot(route: RouteOption): PublicSharedRoute
     promotedStopId: route.promotedStopId,
     score: route.score,
     confidence: route.confidence,
+    optimization: route.optimization ? {
+      algorithmVersion: route.optimization.algorithmVersion,
+      candidatesEvaluated: route.optimization.candidatesEvaluated,
+      distanceKm: route.optimization.distanceKm,
+      travelHoursEstimate: route.optimization.travelHoursEstimate,
+      destinationDays: route.optimization.destinationDays,
+      paceStatus: route.optimization.paceStatus,
+      matchedWishTags: [...route.optimization.matchedWishTags],
+      unmatchedWishTags: [...route.optimization.unmatchedWishTags],
+      components: {
+        wishes: route.optimization.components.wishes,
+        activity: route.optimization.components.activity,
+        budget: route.optimization.components.budget,
+        variety: route.optimization.components.variety,
+        travel: route.optimization.components.travel,
+        pace: route.optimization.components.pace
+      },
+      assumptions: [...route.optimization.assumptions]
+    } : undefined,
     estimatedCostUsd: route.estimatedCostUsd,
     costBreakdown: {
       currency: route.costBreakdown.currency,

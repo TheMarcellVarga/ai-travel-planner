@@ -56,6 +56,28 @@ Rules:
 - Webhook verification requires `STRIPE_WEBHOOK_SECRET`.
 - Live checkout and portal verification should follow `docs/STRIPE_TEST_MODE_QA.md`.
 
+## Optional AI Mode
+
+Algorithm mode requires no AI key or model service. To enable the AI option in
+local development, add these server-only settings to `.env.local` and restart:
+
+```dotenv
+ROUTE_AI_ENABLED=true
+OPENAI_API_KEY=your_private_key
+OPENAI_ROUTE_MODEL=gpt-4o-mini
+```
+
+Select **AI** in the planner to send the travel brief for semantic interpretation.
+Adding a key alone does not activate calls. Algorithm remains the default and
+makes no model requests. AI API usage may incur provider charges; no live model
+call was used to validate this integration. Never use `NEXT_PUBLIC_` for the key.
+
+In production, AI requires managed sign-in as well as the flag/key. Tests and CI
+disable runtime AI regardless of configuration. The existing limits and a
+stricter AI rate policy are process-local; add shared quotas and spend controls
+before offering AI across multiple instances. See `AI_AND_ROUTE_GENERATION.md`
+for timeout, schema, usage reporting, and fallback behavior.
+
 ## Email
 - `RESEND_API_KEY`
 - `EMAIL_FROM`

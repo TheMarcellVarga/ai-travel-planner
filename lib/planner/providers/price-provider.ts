@@ -87,10 +87,7 @@ export function createFixtureCostBreakdown(
   const transportAmounts = allocateAmount(transportTotal, Array(transportCodes.length - 1).fill(1));
   const stayTotal = total - transportTotal;
   const stayAmounts = allocateAmount(stayTotal, budgets);
-  const nightsPerStop = Math.max(
-    1,
-    Math.round(Math.max(intent.tripLengthDays - 1, safeDestinations.length) / Math.max(safeDestinations.length, 1))
-  );
+  const stayNights = allocateAmount(intent.tripLengthDays - 1, safeDestinations.map(() => 1));
   const transport = transportCodes.slice(0, -1).map((fromCode, index) => ({
       fromCode,
       toCode: transportCodes[index + 1],
@@ -102,7 +99,7 @@ export function createFixtureCostBreakdown(
 
   const stays = safeDestinations.map((destination, index) => ({
     stopId: destination.id,
-    nights: nightsPerStop,
+    nights: stayNights[index],
     amount: stayAmounts[index] ?? 0,
     status
   }));
@@ -115,6 +112,7 @@ export function createFixtureCostBreakdown(
     assumptions: [
       "This cost is a Wild Route planning estimate, not a confirmed provider price.",
       `Fixture costs allocate ${intent.routeType === "round_trip" ? "outbound, inter-stop, and return" : "outbound and inter-stop"} transport across the route legs and the rest across destination stays.`,
+      "Stay nights divide the trip's nights across stops; this is not a dated schedule and does not identify nights in transit.",
       ...(intent.departureDate
         ? [`No live inventory was queried for the ${intent.departureDate} departure date.`]
         : ["No departure date was supplied, so live fare lookup was not attempted."])

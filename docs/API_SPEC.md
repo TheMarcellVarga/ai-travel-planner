@@ -27,6 +27,7 @@ Request:
 ```ts
 type PlanTripRequest = {
   prompt: string;
+  mode?: "algorithm" | "ai"; // default: algorithm
   origin?: string;
   routeType?: "round_trip" | "one_way";
   tripLengthDays?: number;
@@ -60,8 +61,27 @@ Rules:
 - Anonymous users may plan within free limits.
 - When the generation limit is reached, the endpoint returns `403` with `code: "GENERATION_LIMIT_REACHED"` and entitlement usage metadata.
 - Prompt must not be empty.
+- Prompt is trimmed and bounded to 1,200 characters. Day/stop limits must be integers.
+- Algorithm mode never calls a model, even when AI is configured. AI mode
+  requires explicit server enablement and credentials; production also requires
+  managed authentication. Unavailable AI returns algorithm results with a
+  normalized fallback reason, rather than claiming that a model ran.
+- `agentRun` reports requested `mode` (`deterministic`/`model`), actual
+  `executedMode` (`algorithm`/`ai`), status, optional fallback reason, model ID,
+  interpretation confidence, usage tokens, and assumptions. Usage is per-result
+  metadata, not a persisted billing ledger or a dollar quote.
 - `tripLengthDays` and `maxStops` must be bounded.
 - Response must not claim confirmed price or availability unless a provider confirms it.
+- Newly generated routes include optional `optimization` metadata: algorithm
+  version, evaluated candidate count, deterministic score components,
+  matched/unmatched wishes, distance, travel-hour estimate, destination days,
+  pace status, and assumptions. Older saved routes may omit it. These are
+  app-side planning heuristics, not provider inventory or timetables.
+- Bounded whole-route search can return fewer than four routes when constraints
+  or catalog size limit choice. Missing wishes and insufficient-time compromises
+  produce partial agent status.
+- Structured controls override prompt-derived origin/duration/stops/budget.
+  Unknown origins use a disclosed known-origin fallback rather than invented codes.
 
 ### `GET /api/trips/[generationId]`
 Returns a persisted generation result.

@@ -1,4 +1,4 @@
-import { defaultOrigin, knownOrigins } from "@/lib/data/destinations";
+import { defaultOrigin, destinations, knownOrigins } from "@/lib/data/destinations";
 import type { BudgetMode, OriginProfile, RouteType, TripIntent, WishTag } from "@/lib/types";
 
 type TripIntentInput = {
@@ -15,9 +15,9 @@ type TripIntentInput = {
 const tagKeywords: Record<WishTag, string[]> = {
   "crypto-friendly": ["crypto", "bitcoin", "web3"],
   "animal-friendly": ["animal", "dogs", "wildlife", "horse", "cat"],
-  hiking: ["hiking", "trek", "trail", "mountain"],
-  mtb: ["mtb", "mountain bike", "downhill", "bike"],
-  surf: ["surf", "waves", "coast", "beach"]
+  hiking: ["hik(?:ing|e|es)", "trek(?:king)?", "trails?", "mountains?"],
+  mtb: ["mtb", "mountain bik(?:e|ing)", "downhill", "bik(?:e|ing)"],
+  surf: ["surf(?:ing)?", "waves?", "coast(?:al)?", "beach(?:es)?"]
 };
 
 const unsupportedSafetyPatterns = [
@@ -47,27 +47,29 @@ const unsupportedSafetyPatterns = [
   }
 ];
 
-function inferOrigin(input?: string): OriginProfile {
+function inferOrigin(input?: string): OriginProfile | null {
   if (!input?.trim()) {
     return defaultOrigin;
   }
 
   const normalized = input.trim().toLowerCase();
-  return (
-    knownOrigins.find(
-      (origin) =>
-        origin.label.toLowerCase() === normalized || origin.code.toLowerCase() === normalized
-    ) ?? {
-      ...defaultOrigin,
-      label: input.trim(),
-      code: input.trim().slice(0, 3).toUpperCase() || defaultOrigin.code
-    }
-  );
+  const origins: OriginProfile[] = [
+    ...knownOrigins,
+    ...destinations.map((destination) => ({
+      label: destination.name,
+      code: destination.code,
+      country: destination.country,
+      coordinates: destination.coordinates
+    }))
+  ];
+  return origins.find((origin) =>
+    origin.label.toLowerCase() === normalized || origin.code.toLowerCase() === normalized
+  ) ?? null;
 }
 
 function parseDays(prompt: string, fallback = 12) {
-  const match = prompt.match(/(\d{1,2})\s*days?/i);
-  return match ? Number(match[1]) : fallback;
+  const match = prompt.match(/\b(\d+)\s*[- ]?\s*(days?|weeks?)\b/i);
+  return match ? Number(match[1]) * (/week/i.test(match[2]) ? 7 : 1) : fallback;
 }
 
 function parseStops(prompt: string, fallback = 1) {
@@ -75,8 +77,10 @@ function parseStops(prompt: string, fallback = 1) {
     return 0;
   }
 
-  const match = prompt.match(/(?:max|up to)\s*(\d)\s*stops?/i);
-  return match ? Number(match[1]) : fallback;
+  const match = prompt.match(/\b(?:(?:max|up to)\s*)?(\d+|one|two)\s*stops?\b/i);
+  if (!match) return fallback;
+  const wordCounts: Record<string, number> = { one: 1, two: 2 };
+  return wordCounts[match[1].toLowerCase()] ?? Number(match[1]);
 }
 
 function parseRouteType(prompt: string, fallback: RouteType = "round_trip"): RouteType {
@@ -108,22 +112,35 @@ function inferVibe(prompt: string) {
 }
 
 function collectTags(prompt: string, explicitTags: string[] = []): WishTag[] {
-  const normalized = prompt.toLowerCase();
   const discovered = new Set<WishTag>();
 
   explicitTags.forEach((tag) => {
-    if (tag in tagKeywords) {
+    if (Object.hasOwn(tagKeywords, tag)) {
       discovered.add(tag as WishTag);
     }
   });
 
   Object.entries(tagKeywords).forEach(([tag, keywords]) => {
-    if (keywords.some((keyword) => normalized.includes(keyword))) {
+    const positiveMatch = keywords.some((keyword) => {
+      const matches = prompt.matchAll(new RegExp(`\\b(?:${keyword})\\b`, "gi"));
+      return Array.from(matches).some((match) => {
+        const index = match.index ?? 0;
+        const prefix = prompt.slice(Math.max(0, index - 32), index);
+        return !/\b(?:no|not|without|avoid|excluding)\s+(?:(?:any|more)\s+)?$/i.test(prefix);
+      });
+    });
+    if (positiveMatch) {
       discovered.add(tag as WishTag);
     }
   });
 
   return Array.from(discovered);
+}
+
+function parseBudget(prompt: string): BudgetMode {
+  if (/\b(budget|cheap|affordable|low[- ]cost)\b/i.test(prompt)) return "value";
+  if (/\b(comfort|luxury|premium)\b/i.test(prompt)) return "comfort";
+  return "balanced";
 }
 
 function collectExclusions(prompt: string) {
@@ -145,17 +162,21 @@ function clamp(value: number, minimum: number, maximum: number) {
 export function interpretTripIntent(input: TripIntentInput): TripIntent {
   const prompt = input.prompt.trim();
   const wishTags = collectTags(prompt, input.wishTags);
+  const originText = input.origin?.trim() || prompt.match(/\bfrom\s+(.+?)(?=\s+(?:with|for|on|to|and)\b|[.,!?;]|$)/i)?.[1]?.trim();
+  const origin = inferOrigin(originText);
+  const exclusions = collectExclusions(prompt);
+  if (!origin) exclusions.push("Origin was not found in the known catalog; Singapore is used as a disclosed fallback. Choose a supported city or airport.");
 
   return {
     prompt,
-    origin: inferOrigin(input.origin),
+    origin: origin ?? defaultOrigin,
     routeType: input.routeType ?? parseRouteType(prompt),
     tripLengthDays: clamp(input.tripLengthDays ?? parseDays(prompt), 4, 30),
     maxStops: clamp(input.maxStops ?? parseStops(prompt), 0, 2),
     departureDate: input.departureDate ?? null,
     wishTags,
-    budgetMode: input.budgetMode ?? "balanced",
+    budgetMode: input.budgetMode ?? parseBudget(prompt),
     vibe: inferVibe(prompt),
-    exclusions: collectExclusions(prompt)
+    exclusions
   };
 }

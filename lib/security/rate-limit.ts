@@ -36,6 +36,11 @@ export const RATE_LIMIT_POLICIES = {
     limit: 10,
     windowMs: 60_000
   },
+  tripAI: {
+    name: "trip-ai",
+    limit: 3,
+    windowMs: 60_000
+  },
   authInitiation: {
     name: "auth-initiation",
     limit: 5,

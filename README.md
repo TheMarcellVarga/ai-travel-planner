@@ -5,9 +5,10 @@ routes with visible reasoning, planning estimates, and external booking
 handoffs.
 
 It is a responsive product-engineering project built with Next.js, TypeScript,
-Supabase, and Stripe. The core route engine is deterministic today: the
-interface uses AI-assisted product patterns, but it does not pretend that local
-scoring is live model or provider intelligence.
+Supabase, and Stripe. The default Algorithm mode uses deterministic route search
+without model calls. Optional AI mode uses a real OpenAI adapter to interpret
+interests before the same guarded optimizer runs. Both modes keep catalog data
+and planning estimates distinct from provider-confirmed inventory.
 
 ## The Product Problem
 
@@ -51,11 +52,17 @@ feasibility.
 | Stripe billing | UI and checkout/portal APIs are disabled by default; live test-mode execution is not yet recorded in this repository |
 | Email | Optional Resend-compatible delivery with graceful fallback |
 | Live travel inventory | Not enabled; the optional Skyscanner adapter is disabled and has no verified partner responses |
-| Live AI model | Not implemented; deterministic behavior remains the tested default |
+| AI mode | Real server-side OpenAI Responses adapter, explicit opt-in, strict output validation, usage reporting, and disclosed fallback; disabled by default and verified with mocked traffic |
 | Deployment | [Live transparent demo](https://ai-travel-planner-psi-five.vercel.app); managed services are disabled and unverified |
 
 This distinction is intentional. Missing services degrade to explicit fixture
 or memory behavior instead of being presented as production persistence.
+
+To enable AI locally, set `ROUTE_AI_ENABLED=true`, `OPENAI_API_KEY`, and optionally
+`OPENAI_ROUTE_MODEL` in `.env.local`, restart, and select **AI** in the planner.
+Algorithm mode remains free of model usage. See [environment setup](docs/ENVIRONMENT.md)
+for access, quota, and deployment limitations. No live paid request was made as
+part of implementation verification.
 
 ## Architecture
 
@@ -108,7 +115,7 @@ See [Architecture](docs/ARCHITECTURE.md),
 - Stripe Checkout, Billing Portal, and webhooks
 - Zod validation
 - Vitest and Testing Library
-- GSAP, Three.js, and `react-globe.gl`
+- Three.js and `react-globe.gl`
 - Resend-compatible transactional email
 
 ## Run Locally

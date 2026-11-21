@@ -162,7 +162,26 @@ export const routeOptionSchema = z
     reasons: z.array(z.string().min(1)).min(1),
     wishTags: z.array(wishTagSchema),
     stops: z.array(routeStopSchema).min(2),
-    bookingLinks: z.array(bookingLinkSchema).min(1)
+    bookingLinks: z.array(bookingLinkSchema).min(1),
+    optimization: z.object({
+      algorithmVersion: z.literal("wild-route-search-1"),
+      candidatesEvaluated: z.number().int().positive().max(1024),
+      distanceKm: z.number().nonnegative(),
+      travelHoursEstimate: z.number().nonnegative(),
+      destinationDays: z.number().int().nonnegative(),
+      paceStatus: z.enum(["within_heuristic", "insufficient_time"]),
+      matchedWishTags: z.array(wishTagSchema),
+      unmatchedWishTags: z.array(wishTagSchema),
+      components: z.object({
+        wishes: z.number().nonnegative(),
+        activity: z.number().nonnegative(),
+        budget: z.number().nonnegative(),
+        variety: z.number().nonnegative(),
+        travel: z.number().max(0),
+        pace: z.number().max(0)
+      }).strict(),
+      assumptions: z.array(z.string().min(1)).min(1)
+    }).strict().optional()
   })
   .strict();
 
@@ -200,7 +219,16 @@ export const tripGenerationSchema = z
         agentVersion: z.string().min(1),
         status: z.enum(["complete", "partial", "fallback"]),
         latencyMs: z.number().nonnegative(),
-        modelId: z.string().min(1).optional()
+        modelId: z.string().min(1).optional(),
+        executedMode: z.enum(["algorithm", "ai"]).optional(),
+        fallbackReason: z.enum(["disabled", "not_configured", "sign_in_required", "timeout", "invalid_output", "refused", "provider_error", "low_confidence"]).optional(),
+        modelConfidence: z.number().min(0).max(1).optional(),
+        usage: z.object({
+          inputTokens: z.number().int().nonnegative(),
+          outputTokens: z.number().int().nonnegative(),
+          totalTokens: z.number().int().nonnegative()
+        }).strict().optional(),
+        assumptions: z.array(z.string().min(1)).optional()
       })
       .strict()
       .optional()

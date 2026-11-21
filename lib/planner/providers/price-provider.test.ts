@@ -9,6 +9,13 @@ import {
 } from "@/lib/planner/providers/price-provider";
 
 describe("route price planning estimates", () => {
+  it("allocates exactly the available nights without rounding past the trip window", () => {
+    const intent = interpretTripIntent({ prompt: "A 12 day adventure." });
+    const breakdown = createFixtureCostBreakdown(intent, destinations.slice(0, 2));
+    expect(breakdown.stays.reduce((total, stay) => total + stay.nights, 0)).toBe(11);
+    expect(breakdown.stays.every((stay) => stay.nights >= 1)).toBe(true);
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
   });

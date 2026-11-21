@@ -3,6 +3,29 @@ import { describe, expect, it } from "vitest";
 import { interpretTripIntent } from "@/lib/planner/intent";
 
 describe("interpretTripIntent", () => {
+  it("interprets a prompt-only known origin and budget style", () => {
+    const intent = interpretTripIntent({ prompt: "A budget surf trip from Lisbon for 8 days with one stop." });
+    expect(intent.origin.code).toBe("LIS");
+    expect(intent.tripLengthDays).toBe(8);
+    expect(intent.maxStops).toBe(1);
+    expect(intent.budgetMode).toBe("value");
+  });
+
+  it("uses known destination coordinates when they are an origin", () => {
+    expect(interpretTripIntent({ prompt: "Hiking from Bali." }).origin.code).toBe("DPS");
+  });
+
+  it("discloses an unknown origin rather than inventing coordinates and an airport code", () => {
+    const intent = interpretTripIntent({ prompt: "Hiking", origin: "Atlantis" });
+    expect(intent.origin.code).toBe("SIN");
+    expect(intent.origin.label).toBe("Singapore");
+    expect(intent.exclusions.join(" ")).toContain("Origin was not found");
+  });
+
+  it("does not infer wishes from unrelated substrings or directly negated activities", () => {
+    expect(interpretTripIntent({ prompt: "A dedicated education retreat without surfing and no hiking." }).wishTags).toEqual([]);
+  });
+
   it("extracts days, stops, vibe, and wish tags from prompt text", () => {
     const intent = interpretTripIntent({
       prompt:

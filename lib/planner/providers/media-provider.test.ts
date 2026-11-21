@@ -274,9 +274,18 @@ describe("open route media provider", () => {
       wishTags: ["hiking", "mtb"],
       budgetMode: "balanced"
     });
-    const route = createTripGeneration(intent).routes.find((candidate) =>
-      candidate.stops.some((stop) => stop.id === "cape-town")
-    );
+    // Media behavior must not depend on Cape Town winning global route ranking.
+    const route = createTripGeneration(intent, {
+      providerId: "cape-town-media-fixture",
+      mode: "fixture",
+      status: "fixture",
+      checkedAt: new Date().toISOString(),
+      latencyMs: 0,
+      fallbackProviderId: null,
+      freshness: { observedAt: null, maxAgeMinutes: null },
+      assumptions: ["Single-destination media fixture."],
+      destinations: destinations.filter((destination) => destination.id === "cape-town")
+    }).routes[0];
     expect(route).toBeDefined();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(mockJsonResponse({}, false)));
 

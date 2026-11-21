@@ -2,8 +2,45 @@ import { describe, expect, it } from "vitest";
 
 import { createTripGeneration } from "@/lib/planner/generate-routes";
 import { interpretTripIntent } from "@/lib/planner/intent";
+import { destinations } from "@/lib/data/destinations";
+import { createFixtureProviderPayload } from "@/lib/planner/providers/fixture-provider";
+import type { RouteProviderSnapshot } from "@/lib/planner/providers/types";
+
+const hikingCatalog: RouteProviderSnapshot = {
+  ...createFixtureProviderPayload(),
+  destinations: destinations.filter((destination) => destination.id === "chiang-mai"),
+  providerId: "confidence-test",
+  mode: "fixture",
+  checkedAt: "2026-11-13T00:00:00.000Z",
+  latencyMs: 0,
+  fallbackProviderId: null
+};
 
 describe("createTripGeneration", () => {
+  it("reduces app confidence for missing wishes and stale provider observations", () => {
+    const intent = interpretTripIntent({ prompt: "An adventure.", wishTags: ["hiking"] });
+    const matched = createTripGeneration(intent, hikingCatalog).routes[0];
+    const missing = createTripGeneration({ ...intent, wishTags: ["hiking", "surf"] }, hikingCatalog).routes[0];
+    const stale = createTripGeneration(intent, {
+      ...hikingCatalog,
+      mode: "live",
+      status: "partial",
+      freshness: { observedAt: "2025-01-01T00:00:00.000Z", maxAgeMinutes: 60 }
+    }).routes[0];
+    expect(missing.confidence).toBeLessThan(matched.confidence);
+    expect(stale.confidence).toBeLessThan(matched.confidence);
+    expect(missing.optimization?.unmatchedWishTags).toEqual(["surf"]);
+  });
+
+  it("reports zero matches honestly when the catalog cannot satisfy a wish", () => {
+    const route = createTripGeneration(
+      interpretTripIntent({ prompt: "An adventure.", wishTags: ["surf"] }), hikingCatalog
+    ).routes[0];
+    expect(route.reasons[0]).toContain("Matches 0 of 1");
+    expect(route.wishTags).toEqual([]);
+    expect(route.optimization?.assumptions.join(" ")).toContain("No match");
+  });
+
   it("returns ranked routes that begin at the requested origin", () => {
     const generation = createTripGeneration(
       interpretTripIntent({

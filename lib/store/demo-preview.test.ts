@@ -25,6 +25,16 @@ async function createFixture() {
 }
 
 describe("serverless-safe demo previews", () => {
+  it("preserves every selected destination sequence, including routes with the same highlighted stop", async () => {
+    const { intent } = await createFixture();
+    const generation = await planTrip(intent);
+    for (const route of generation.routes) {
+      const resolved = await resolveDemoShare(createDemoShareSlug(intent, route));
+      expect(resolved?.route.stops.map((stop) => stop.id)).toEqual(route.stops.map((stop) => stop.id));
+      expect(resolved?.publicRoute.route.optimization?.algorithmVersion).toBe("wild-route-search-1");
+    }
+  });
+
   it("reconstructs a validated public route without process memory", async () => {
     const { intent, route } = await createFixture();
     const slug = createDemoShareSlug(intent, route);

@@ -5,6 +5,7 @@ import { FREE_ENTITLEMENT, getGenerationLimitStatus } from "@/lib/account/entitl
 import { getCurrentUser } from "@/lib/auth";
 import { interpretTripIntent } from "@/lib/planner/intent";
 import { planTrip } from "@/lib/planner/plan-trip";
+import { getAIAvailability } from "@/lib/planner/ai/intent-provider.server";
 import {
   consumeRateLimit,
   createRateLimitResponse,
@@ -25,13 +26,14 @@ import {
 } from "@/lib/store/persistent-store";
 
 const requestSchema = z.object({
-  prompt: z.string().min(1),
-  origin: z.string().optional(),
+  prompt: z.string().trim().min(1).max(1200),
+  mode: z.enum(["algorithm", "ai"]).default("algorithm"),
+  origin: z.string().trim().max(80).optional(),
   routeType: z.enum(["round_trip", "one_way"]).optional(),
-  tripLengthDays: z.coerce.number().min(4).max(30).optional(),
-  maxStops: z.coerce.number().min(0).max(2).optional(),
+  tripLengthDays: z.coerce.number().int().min(4).max(30).optional(),
+  maxStops: z.coerce.number().int().min(0).max(2).optional(),
   departureDate: z.union([z.string().date(), z.string().datetime()]).nullable().optional(),
-  wishTags: z.array(z.string()).optional(),
+  wishTags: z.array(z.enum(["crypto-friendly", "animal-friendly", "hiking", "mtb", "surf"])).max(5).optional(),
   budgetMode: z.enum(["value", "balanced", "comfort"]).optional()
 });
 
@@ -53,7 +55,10 @@ export async function POST(request: Request) {
     return createRateLimitResponse(rateLimit, { route: "/api/trips/plan" });
   }
 
-  const body = await request.json();
+  let body: unknown;
+  try { body = await request.json(); } catch {
+    return NextResponse.json({ error: "Invalid trip planning request." }, { status: 400 });
+  }
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -68,6 +73,10 @@ export async function POST(request: Request) {
   const payload = parsed.data;
   const tripIntent = interpretTripIntent(payload);
   const user = await getCurrentUser();
+  if (payload.mode === "ai" && getAIAvailability(user?.authMode).available) {
+    const aiLimit = consumeRateLimit(request, RATE_LIMIT_POLICIES.tripAI);
+    if (!aiLimit.allowed) return createRateLimitResponse(aiLimit, { route: "/api/trips/plan" });
+  }
   const entitlement = user?.entitlement ?? FREE_ENTITLEMENT;
   const currentUsage = getGenerationLimitStatus(
     entitlement,
@@ -92,6 +101,8 @@ export async function POST(request: Request) {
   }
 
   const candidateGeneration = await planTrip(tripIntent, undefined, {
+    mode: payload.mode,
+    authMode: user?.authMode,
     mediaCache: {
       get: getDestinationMediaFromDatabase,
       set: saveDestinationMediaToDatabase
@@ -101,6 +112,7 @@ export async function POST(request: Request) {
   const persistedAgentRun = persistedGeneration
     ? await saveRouteAgentRunToDatabase(candidateGeneration, user?.id, persistedGeneration.id)
     : null;
+  const agentRun = { ...candidateGeneration.agentRun, ...persistedAgentRun };
   const generation = persistedGeneration
     ? { ...persistedGeneration, agentRun: candidateGeneration.agentRun }
     : saveGeneration(candidateGeneration, user?.id ?? ANONYMOUS_GENERATION_USER_ID);
@@ -111,7 +123,7 @@ export async function POST(request: Request) {
     generationId: generation.id,
     tripIntent: generation.tripIntent,
     routes: generation.routes,
-    agentRun: persistedAgentRun ?? candidateGeneration.agentRun,
+    agentRun,
     entitlement: {
       plan: entitlement.plan,
       generationLimit: entitlement.generationLimit

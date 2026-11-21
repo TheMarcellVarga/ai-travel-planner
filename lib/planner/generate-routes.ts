@@ -1,4 +1,5 @@
 import { buildBookingLinks } from "@/lib/planner/provider-links";
+import { optimizeRoutes, type OptimizedRoute } from "@/lib/planner/route-optimizer";
 import { createFixtureProviderPayload } from "@/lib/planner/providers/fixture-provider";
 import { createFixtureCostBreakdown } from "@/lib/planner/providers/price-provider";
 import type { RouteProviderSnapshot } from "@/lib/planner/providers/types";
@@ -9,20 +10,6 @@ const PLANNING_ESTIMATE_DISCLAIMER =
 
 function createId(prefix: string) {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function scoreDestination(destination: DestinationProfile, intent: TripIntent) {
-  const tagMatches = destination.tags.filter((tag) => intent.wishTags.includes(tag)).length;
-  const budgetBase =
-    intent.budgetMode === "value"
-      ? 900 - destination.baseCostUsd
-      : intent.budgetMode === "comfort"
-        ? 900 - destination.comfortCostUsd * 0.55
-        : 900 - (destination.baseCostUsd + destination.comfortCostUsd) / 2;
-  const cryptoBoost = intent.wishTags.includes("crypto-friendly") && destination.cryptoFriendly ? 70 : 0;
-  const stopPenalty = intent.maxStops === 0 ? 60 : 0;
-
-  return tagMatches * 140 + destination.activityScore * 18 + budgetBase * 0.12 + cryptoBoost - stopPenalty;
 }
 
 function makeOriginStop(intent: TripIntent): RouteStop {
@@ -63,59 +50,23 @@ function makeDestinationStop(destination: DestinationProfile): RouteStop {
   };
 }
 
-function createReasons(stops: DestinationProfile[], intent: TripIntent) {
-  const matchedTags = Array.from(new Set(stops.flatMap((stop) => stop.tags))).filter((tag) =>
-    intent.wishTags.includes(tag)
-  );
-
+function createReasons(route: OptimizedRoute, intent: TripIntent) {
+  const { optimization, destinations: stops } = route;
   return [
-    `Matches ${matchedTags.length || 1} of your active route wishes.`,
-    `Keeps the route within a ${intent.tripLengthDays}-day travel window.`,
+    ...intent.exclusions,
+    intent.wishTags.length
+      ? `Matches ${optimization.matchedWishTags.length} of ${intent.wishTags.length} route wishes${optimization.matchedWishTags.length ? `: ${optimization.matchedWishTags.join(", ")}` : ""}.${optimization.unmatchedWishTags.length ? ` Missing: ${optimization.unmatchedWishTags.join(", ")}.` : ""}`
+      : "No activity wishes specified; ranks by catalog activity, budget style, and travel burden.",
+    optimization.paceStatus === "within_heuristic"
+      ? `Reserves about ${optimization.travelHoursEstimate} travel hours, leaving ${optimization.destinationDays} destination days in your ${intent.tripLengthDays}-day window (planning heuristic).`
+      : `Time compromise: about ${optimization.travelHoursEstimate} travel hours leave ${optimization.destinationDays} destination days; consider a longer trip or closer origin.`,
+    `Compared ${optimization.candidatesEvaluated} sequences; this route spans about ${Math.round(optimization.distanceKm)} km by great-circle distance. Schedules and nonstop service are unverified.`,
     intent.routeType === "round_trip"
       ? `Returns to ${intent.origin.code} after the final stop.`
       : `Finishes at the final destination instead of returning to ${intent.origin.code}.`,
-    `${stops[0]?.name} is used as the free promoted stop for stronger discovery placement.`,
-    "Booking links are external provider searches; final price and availability must be confirmed there.",
-    ...intent.exclusions
+    `${stops[0]?.name} is the single highlighted discovery stop; this does not affect ranking.`,
+    "Booking links are external provider searches; final price and availability must be confirmed there."
   ];
-}
-
-function buildDestinationSequences(
-  ranked: DestinationProfile[],
-  maxStops: number
-) {
-  const sequences: DestinationProfile[][] = [];
-  // The existing product contract treats maxStops as the number of route
-  // destinations available after the origin, with direct-only still showing
-  // one destination. Keep the public v1 cap at two destination stops while
-  // allowing the optimizer to compose direct and multi-stop alternatives.
-  const destinationCount = Math.min(maxStops === 0 ? 1 : 2, ranked.length);
-
-  if (destinationCount === 1) {
-    return ranked.map((destination) => [destination]);
-  }
-
-  for (let index = 0; index <= ranked.length - destinationCount; index += 1) {
-    sequences.push(ranked.slice(index, index + destinationCount));
-  }
-
-  // Keep a few non-adjacent combinations so the agent can surface a route
-  // with a meaningful rhythm instead of only walking the ranked list.
-  if (destinationCount >= 2 && ranked.length >= destinationCount + 1) {
-    sequences.push([
-      ranked[0],
-      ...ranked.slice(destinationCount, destinationCount + destinationCount - 1)
-    ]);
-  }
-
-  return sequences;
-}
-
-function scoreSequence(stops: DestinationProfile[], intent: TripIntent) {
-  return stops.reduce(
-    (total, destination, index) => total + scoreDestination(destination, intent) / (index + 1),
-    0
-  ) - Math.max(0, stops.length - 1) * 8;
 }
 
 function createTitle(stops: DestinationProfile[], intent: TripIntent) {
@@ -167,16 +118,8 @@ function buildRouteOptions(
   intent: TripIntent,
   providerSnapshot: RouteProviderSnapshot
 ): RouteOption[] {
-  const ranked = [...providerSnapshot.destinations]
-    .sort((a, b) => scoreDestination(b, intent) - scoreDestination(a, intent))
-    .slice(0, 6);
-
-  const sequences = buildDestinationSequences(ranked, intent.maxStops)
-    .sort((a, b) => scoreSequence(b, intent) - scoreSequence(a, intent))
-    .slice(0, 4);
-
-  return sequences.map((routeDestinations, index) => {
-    const primary = routeDestinations[0];
+  return optimizeRoutes(intent, providerSnapshot.destinations).map((optimized) => {
+    const routeDestinations = optimized.destinations;
     const stops = [makeOriginStop(intent), ...routeDestinations.map(makeDestinationStop)];
     if (intent.routeType === "round_trip") {
       stops.push(makeReturnStop(intent));
@@ -189,10 +132,9 @@ function buildRouteOptions(
       tagline: stops.map((stop) => stop.code).join(" -> "),
       vibe: intent.vibe,
       promotedStopId: routeDestinations[0].id,
-      score: Math.round(scoreSequence(routeDestinations, intent)),
-      confidence: Number(
-        Math.min(0.96, Math.max(0.48, 0.76 - index * 0.06 + intent.wishTags.length * 0.03)).toFixed(2)
-      ),
+      score: optimized.score,
+      confidence: routeFitConfidence(optimized, intent, providerSnapshot),
+      optimization: optimized.optimization,
       estimatedCostUsd: costBreakdown.total,
       costBreakdown,
       estimateStatus: "planning_estimate",
@@ -209,7 +151,7 @@ function buildRouteOptions(
         assumptions: [...providerSnapshot.assumptions]
       },
       disclaimer: PLANNING_ESTIMATE_DISCLAIMER,
-      reasons: createReasons(routeDestinations, intent),
+      reasons: createReasons(optimized, intent),
       wishTags: Array.from(new Set(routeDestinations.flatMap((stop) => stop.tags))).filter((tag) =>
         intent.wishTags.length ? intent.wishTags.includes(tag) : true
       ),
@@ -217,6 +159,20 @@ function buildRouteOptions(
       bookingLinks: buildBookingLinks(stops)
     };
   });
+}
+
+function routeFitConfidence(route: OptimizedRoute, intent: TripIntent, snapshot: RouteProviderSnapshot) {
+  const coverage = intent.wishTags.length
+    ? route.optimization.matchedWishTags.length / intent.wishTags.length
+    : 0.5;
+  const hasFreshObservation = snapshot.freshness.observedAt !== null &&
+    snapshot.freshness.maxAgeMinutes !== null &&
+    Date.parse(snapshot.checkedAt) - Date.parse(snapshot.freshness.observedAt) <= snapshot.freshness.maxAgeMinutes * 60_000;
+  const sourcePenalty = snapshot.status === "unavailable" || snapshot.status === "partial"
+    ? 0.2 : snapshot.mode === "fixture" || !hasFreshObservation ? 0.1 : 0;
+  // App fit signal, not a calibrated probability of safety or bookability.
+  return Number(Math.max(0.15, Math.min(0.85, 0.45 + coverage * 0.3 +
+    (route.optimization.paceStatus === "within_heuristic" ? 0.1 : -0.2) - sourcePenalty)).toFixed(2));
 }
 
 export function createTripGeneration(

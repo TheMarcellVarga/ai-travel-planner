@@ -4,6 +4,7 @@ import { FREE_ENTITLEMENT } from "@/lib/account/entitlements";
 import { getCurrentUser } from "@/lib/auth";
 import { createTripGeneration } from "@/lib/planner/generate-routes";
 import { interpretTripIntent } from "@/lib/planner/intent";
+import * as ai from "@/lib/planner/ai/intent-provider.server";
 import { resetRateLimitsForTests } from "@/lib/security/rate-limit";
 import { resetStore, saveGeneration } from "@/lib/store/demo-store";
 import {
@@ -29,6 +30,9 @@ vi.mock("@/lib/store/persistent-store", async () => {
 });
 
 describe("trip planning API", () => {
+  const planningRequest = (payload: unknown) => new Request("http://localhost/api/trips/plan", {
+    method: "POST", body: JSON.stringify(payload), headers: { "Content-Type": "application/json" }
+  });
   beforeEach(() => {
     resetStore();
     resetRateLimitsForTests();
@@ -40,6 +44,44 @@ describe("trip planning API", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it.each([{ mode: "unknown", prompt: "Travel" }, { prompt: "   " }, { prompt: "Travel", maxStops: 0.5 }])("rejects invalid mode and constraints", async (payload) => {
+    const { POST } = await import("@/app/api/trips/plan/route");
+    expect((await POST(planningRequest(payload))).status).toBe(400);
+  });
+
+  it("returns a controlled error for malformed JSON", async () => {
+    const { POST } = await import("@/app/api/trips/plan/route");
+    expect((await POST(new Request("http://localhost/api/trips/plan", { method: "POST", body: "{" }))).status).toBe(400);
+  });
+
+  it("keeps the default algorithm path free of AI calls even with legacy model configuration", async () => {
+    vi.stubEnv("ROUTE_AGENT_MODE", "model");
+    const getProvider = vi.spyOn(ai, "getRuntimeAIProvider");
+    const { POST } = await import("@/app/api/trips/plan/route");
+    const payload = await (await POST(planningRequest({ prompt: "Forest switchbacks" }))).json();
+    expect(getProvider).not.toHaveBeenCalled();
+    expect(payload.agentRun).toMatchObject({ mode: "deterministic", executedMode: "algorithm" });
+  });
+
+  it("discloses the fallback when AI is requested without live configuration", async () => {
+    const { POST } = await import("@/app/api/trips/plan/route");
+    const payload = await (await POST(planningRequest({ prompt: "Forest switchbacks", mode: "ai" }))).json();
+    expect(payload.routes.length).toBeGreaterThan(0);
+    expect(payload.agentRun).toMatchObject({ mode: "model", executedMode: "algorithm", status: "fallback", fallbackReason: "disabled" });
+  });
+
+  it("returns actual AI execution and usage through the same planning endpoint", async () => {
+    vi.spyOn(ai, "getAIAvailability").mockReturnValue({ available: true });
+    const interpret = vi.fn().mockResolvedValue({ status: "complete", modelId: "mock-model", interpretation: { wishTags: ["mtb"], vibe: "jungle", confidence: 0.9 }, usage: { inputTokens: 80, outputTokens: 20, totalTokens: 100 } });
+    vi.spyOn(ai, "getRuntimeAIProvider").mockReturnValue({ interpret });
+    const { POST } = await import("@/app/api/trips/plan/route");
+    const payload = await (await POST(planningRequest({ prompt: "Forest switchbacks", mode: "ai", maxStops: 0 }))).json();
+    expect(payload.tripIntent.wishTags).toContain("mtb");
+    expect(payload.agentRun).toMatchObject({ mode: "model", executedMode: "ai", usage: { totalTokens: 100 } });
+    expect(interpret).toHaveBeenCalledOnce();
   });
 
   it("returns a controlled validation error for invalid planning input", async () => {
