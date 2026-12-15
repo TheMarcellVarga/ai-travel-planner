@@ -1,39 +1,42 @@
-# Portfolio Screenshots
+# Portfolio screenshots
 
-Captured from the verified production deployment on 2026-08-01. These images
-are unretouched browser captures from
-https://ai-travel-planner-psi-five.vercel.app.
+Captured in Chromium on December 14–15, 2026 from a local production build with
+the demo session, sample catalog and Algorithm mode. These captures represent
+the local redesign. The hosted demo can differ until deployment.
 
-## Desktop Homepage
+## Adventure planner
 
-Full page, 1440 px wide.
+The homepage cycles between three landscapes. The location opens an editable
+brief from that starting point. **Surprise me** picks from nine trip ideas.
 
 ![Wild Route desktop homepage](../public/portfolio/wild-route-home-desktop.png)
 
-## Desktop Planner
+![Wild Route mobile homepage](../public/portfolio/wild-route-home-mobile.png)
 
-Planner workspace at a 1440 × 900 viewport with the default Singapore route.
+## Desktop dashboard
+
+![Wild Route desktop dashboard](../public/portfolio/wild-route-brief.png)
+
+## Compare routes
+
+These views use the same Singapore trip from the
+[portfolio walkthrough](DEMO_WALKTHROUGH.md). Route fit comes from Wild Route.
+External providers confirm prices and availability.
 
 ![Wild Route desktop planner](../public/portfolio/wild-route-planner-desktop.png)
 
-## Mobile Planner
-
-Planner workspace at 390 × 844. The route summary, globe/fallback layer, and
-ranked route dock remain usable at the mobile breakpoint.
-
 ![Wild Route mobile planner](../public/portfolio/wild-route-planner-mobile.png)
 
-## Mobile Public Share
+## Shared route
 
-Stateless demo share at 390 × 844. The route title, estimate boundary, imagery,
-and journey panels preserve the editorial direction on mobile.
+The public preview presents the trip in travel order. The app shows the
+promoted stop, sample data status and pricing assumptions with the route.
 
-![Wild Route mobile public share](../public/portfolio/wild-route-share-mobile.png)
+![Wild Route mobile trip preview](../public/portfolio/wild-route-share-mobile.png)
 
-## Capture Notes
+## Capture notes
 
-- The screenshots use the fixture-backed Singapore demo route.
-- Displayed costs are planning estimates and confidence is app-defined.
-- The production project had no Supabase, Stripe, email, provider, or model
-  variables configured during capture.
-- Remote media retains the bundled fallback behavior verified by browser tests.
+Desktop viewport was 1440 × 900, with a full-page homepage capture.
+Mobile viewport was 390 × 844. The captures use reduced motion. No live model,
+fare, billing or email calls were needed. See the
+[artwork notes](EXPEDITION_ART.md) for the illustrative cover scenes.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronDown, SlidersHorizontal } from "lucide-react";
 
 import { PlannerForm, type PlannerPreferences } from "@/components/planner/planner-form";
 import { AIInterpretationDetails, PlanningMethodNote, PlanningModeControl } from "@/components/planner/planning-mode";
@@ -10,6 +10,7 @@ import { ResilientImage } from "@/components/resilient-image";
 import { RouteActions } from "@/components/planner/route-actions";
 import { RouteGlobe } from "@/components/planner/route-globe";
 import { RouteLoadingMark } from "@/components/planner/route-loading-mark";
+import { landscapes } from "@/lib/data/trip-starters";
 import { interpretTripIntent } from "@/lib/planner/intent";
 import { buildGoogleFlightsUrl } from "@/lib/planner/provider-links";
 import { getRouteStopMedia } from "@/lib/media";
@@ -23,6 +24,7 @@ import type { AIFallbackReason, PlannerMode, RouteOption, TripGeneration } from 
 
 type PlannerWorkspaceProps = {
   initialGeneration: TripGeneration | null;
+  initialBrief?: string;
   aiAvailable?: boolean;
   aiUnavailableReason?: AIFallbackReason;
 };
@@ -35,9 +37,10 @@ type PlannerApiResponse = {
   persistence?: PersistenceStatus;
 };
 
-export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUnavailableReason }: PlannerWorkspaceProps) {
+export function PlannerWorkspace({ initialGeneration, initialBrief, aiAvailable = false, aiUnavailableReason }: PlannerWorkspaceProps) {
   const [isPending, setIsPending] = useState(false);
   const inFlight = useRef(false);
+  const briefInput = useRef<HTMLTextAreaElement>(null);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const focusResults = useRef(false);
   const [generation, setGeneration] = useState<TripGeneration | null>(initialGeneration);
@@ -47,10 +50,14 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [persistenceStatus, setPersistenceStatus] = useState<PersistenceStatus | null>(null);
-  const [isMissionPanelOpen, setIsMissionPanelOpen] = useState(!initialGeneration);
+  const [controlsOverride, setControlsOverride] = useState<boolean | null>(null);
+  const [desktop, setDesktop] = useState(false);
+  const isMissionPanelOpen = controlsOverride ?? (!generation || desktop);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const preferencesToggle = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<PlannerMode>("algorithm");
 
-  const [prompt, setPrompt] = useState(initialGeneration?.tripIntent.prompt ?? "");
+  const [prompt, setPrompt] = useState(initialGeneration?.tripIntent.prompt ?? initialBrief ?? "");
   const [preferences, setPreferences] = useState<PlannerPreferences>(() => {
     const previous = initialGeneration?.tripIntent;
     if (!previous) return {};
@@ -73,6 +80,14 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
   const invalidLength = tripLengthDays !== undefined &&
     (!Number.isInteger(tripLengthDays) || tripLengthDays < 4 || tripLengthDays > 30);
   const canSubmit = Boolean(prompt.trim()) && !invalidLength;
+
+  useEffect(() => {
+    const dashboard = window.matchMedia("(min-width: 921px)");
+    const syncLayout = () => setDesktop(dashboard.matches);
+    syncLayout();
+    dashboard.addEventListener("change", syncLayout);
+    return () => dashboard.removeEventListener("change", syncLayout);
+  }, []);
 
   useEffect(() => {
     if (!focusResults.current) return;
@@ -145,7 +160,8 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
       });
       setPersistenceStatus(payload.persistence ?? null);
       setActiveRouteId(payload.routes[0]?.id ?? null);
-      setIsMissionPanelOpen(false);
+      setPreferencesOpen(false);
+      setControlsOverride(null);
       setStatusMessage(
         `${payload.routes.length} ${payload.routes.length === 1 ? "route" : "routes"} ready to inspect.`,
       );
@@ -164,11 +180,11 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
     <main className={`planner-command-shell route-studio${activeRoute ? "" : " route-studio--empty"}`}>
       <section className="route-studio__layout">
         <header className="route-studio__summary">
-          <h1 ref={resultsHeading} tabIndex={-1}>{activeRoute ? activeRoute.title : "Where do you want to go?"}</h1>
+          <h1 ref={resultsHeading} tabIndex={-1}>{activeRoute ? activeRoute.title : <>Where to <span>next?</span></>}</h1>
           <p className="route-studio__summary-copy">
             {activeRoute
               ? formatRouteTagline(activeRoute.tagline)
-              : "Start with your interests, then compare the routes."}
+              : "Describe your trip to compare routes."}
           </p>
           {activeRoute ? (
             <div className="route-studio__metrics">
@@ -194,7 +210,7 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
           <button
             className="route-studio__controls-toggle"
             aria-expanded={isMissionPanelOpen}
-            onClick={() => setIsMissionPanelOpen((current) => !current)}
+            onClick={() => setControlsOverride(!isMissionPanelOpen)}
             type="button"
           >
             <SlidersHorizontal aria-hidden="true" />
@@ -210,9 +226,10 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
                 </div>
                 <div className="route-studio__brief">
                   <textarea
+                    ref={briefInput}
                     id="route-prompt"
                     className="route-studio__prompt"
-                    placeholder="Jungle riding, cold water, one dramatic stop, low friction transfers..."
+                    placeholder="12 days from Singapore with one stop for hiking and surfing…"
                     value={prompt}
                     readOnly={isPending}
                     onChange={(e) => setPrompt(e.target.value)}
@@ -232,36 +249,32 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
                     onChange={setMode}
                   />
                   <button
-                    className="route-studio__primary-action"
+                    className="route-studio__primary-action planner-action"
                     onClick={handlePlan}
                     disabled={!canSubmit}
                     aria-disabled={isPending || undefined}
                     aria-busy={isPending}
                   >
                     {isPending ? "Composing routes…" : "Compose new routes"}
+                    <ArrowRight size={17} aria-hidden="true" />
                   </button>
 
                   {errorMessage ? (
                     <p className="route-studio__error" role="alert">{errorMessage}</p>
                   ) : null}
-                  {persistenceStatus && !persistenceStatus.durable ? (
-                    <p className="route-studio__notice">
-                      Demo persistence: this route set is kept only for the current app instance and is not durable.
-                    </p>
-                  ) : null}
+
                 </div>
 
-                <details className="route-studio__preferences">
-                  <summary>Trip preferences</summary>
-                  <PlannerForm
-                    defaults={defaults}
-                    preferences={preferences}
-                    invalidLength={invalidLength}
-                    disabled={isPending}
-                    onChange={(update) => setPreferences((current) => ({ ...current, ...update }))}
-                    onReset={() => setPreferences({})}
-                  />
-                </details>
+                <button
+                  ref={preferencesToggle}
+                  className="route-studio__preferences"
+                  type="button"
+                  aria-expanded={preferencesOpen}
+                  aria-controls="trip-preferences"
+                  onClick={() => setPreferencesOpen(!preferencesOpen)}
+                >
+                  Trip preferences
+                </button>
                 {invalidLength ? (
                   <p id="planner-trip-length-error" className="route-studio__error" role="alert">
                     Enter a whole number from 4 to 30 for trip length, or clear it to use the brief.
@@ -271,6 +284,26 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
             </div>
           </div>
         </aside>
+
+        <section
+          id="trip-preferences"
+          className="trip-settings"
+          hidden={!preferencesOpen || !isMissionPanelOpen}
+          aria-label="Edit trip preferences"
+        >
+          <PlannerForm
+            defaults={defaults}
+            preferences={preferences}
+            invalidLength={invalidLength}
+            disabled={isPending}
+            onChange={(update) => setPreferences((current) => ({ ...current, ...update }))}
+            onReset={() => setPreferences({})}
+            onDone={() => {
+              setPreferencesOpen(false);
+              preferencesToggle.current?.focus();
+            }}
+          />
+        </section>
 
         <div className="route-studio__comparison">
           <section hidden={!routes.length} className="route-studio__dock" aria-labelledby="route-options-heading">
@@ -306,7 +339,7 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
               fallback={
                 <>
                   <ResilientImage
-                    src="/editorial/route-ribbon-hero.png"
+                    src={activeRoute ? "/editorial/route-ribbon-hero.png" : "/editorial/expedition-madeira.webp"}
                     alt=""
                     fill
                     priority
@@ -343,6 +376,30 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
               }
             />
           </div>
+          {!activeRoute && (
+            <section className="example-trips" aria-label="Example trips">
+              <h2>Try a sample brief</h2>
+              <div>
+                {landscapes.map((trip) => (
+                  <button
+                    key={trip.id}
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      setPrompt(trip.brief);
+                      setControlsOverride(true);
+                      requestAnimationFrame(() => briefInput.current?.focus());
+                    }}
+                  >
+                    <ResilientImage src={`/editorial/expedition-${trip.id}.webp`} alt="" fill sizes="(max-width: 760px) 90vw, 20vw" />
+                    <span>{trip.days} days from</span>
+                    <strong>{trip.name}</strong>
+                    <ArrowUpRight size={18} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
 
         <aside className="route-studio__inspector" hidden={!activeRoute}>
@@ -358,6 +415,7 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
                   sizes="(max-width: 768px) 100vw, 400px"
                 />
                 <div className="route-studio__inspector-overlay" />
+                {promotedStop && <span className="promoted-label">Promoted</span>}
                 <div className="route-studio__inspector-copy">
                   <strong>{promotedStop?.name}</strong>
                   <span>{promotedMedia.punchline}</span>
@@ -442,6 +500,11 @@ export function PlannerWorkspace({ initialGeneration, aiAvailable = false, aiUna
                       : "View data status"}
                   </summary>
                   <div className="route-studio__cost-details-body">
+                    {persistenceStatus && !persistenceStatus.durable ? (
+                      <p className="route-studio__notice">
+                        Demo persistence: this route set is kept only for the current app instance and is not durable.
+                      </p>
+                    ) : null}
                     <p className="route-studio__cost-note">{activeRoute.dataFreshness}</p>
                     {hasProviderObservedPrice(activeRoute) ? (
                       <div className="route-studio__cost-rows">

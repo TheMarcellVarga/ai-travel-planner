@@ -1,5 +1,7 @@
 "use client";
 
+import { Check, RotateCcw } from "lucide-react";
+
 import { wishTags } from "@/lib/site";
 import type { BudgetMode, RouteType, TripIntent, WishTag } from "@/lib/types";
 
@@ -20,6 +22,7 @@ type PlannerFormProps = {
   disabled: boolean;
   onChange: (values: PlannerPreferences) => void;
   onReset: () => void;
+  onDone: () => void;
 };
 
 const maxStopOptions = [
@@ -44,10 +47,10 @@ const budgetModeOptions = [
 }>;
 
 function formatWishLabel(tag: WishTag) {
-  return tag.replaceAll("-", " ");
+  return tag === "mtb" ? "MTB" : tag.charAt(0).toUpperCase() + tag.slice(1);
 }
 
-export function PlannerForm({ defaults, preferences, invalidLength, disabled, onChange, onReset }: PlannerFormProps) {
+export function PlannerForm({ defaults, preferences, invalidLength, disabled, onChange, onReset, onDone }: PlannerFormProps) {
   const routeType = preferences.routeType ?? defaults.routeType;
   const maxStops = preferences.maxStops ?? defaults.maxStops;
   const budgetMode = preferences.budgetMode ?? defaults.budgetMode;
@@ -95,14 +98,13 @@ export function PlannerForm({ defaults, preferences, invalidLength, disabled, on
         </label>
 
         <label className="route-studio-form__field" htmlFor="planner-departure-date">
-          <span>Departure date</span>
+          <span>Departure date <small>(optional)</small></span>
           <input
             id="planner-departure-date"
             type="date"
             value={preferences.departureDate ?? ""}
             onChange={(event) => onChange({ departureDate: event.target.value })}
           />
-          <small>Optional</small>
         </label>
 
         <fieldset className="route-studio-form__field route-studio-form__fieldset">
@@ -192,14 +194,21 @@ export function PlannerForm({ defaults, preferences, invalidLength, disabled, on
           ))}
         </div>
       </fieldset>
-      <button
-        type="button"
-        className="route-studio-form__wish planner-preferences-reset"
-        aria-disabled={!hasOverrides || undefined}
-        onClick={() => { if (hasOverrides) onReset(); }}
-      >
-        Reset to brief
-      </button>
+      <div className="trip-settings__actions">
+        <button
+          type="button"
+          className="planner-action planner-preferences-reset"
+          aria-disabled={!hasOverrides || undefined}
+          onClick={() => { if (hasOverrides) onReset(); }}
+        >
+          <RotateCcw size={16} aria-hidden="true" />
+          Reset to brief
+        </button>
+        <button type="button" className="planner-action trip-settings__done" onClick={onDone}>
+          <Check size={17} aria-hidden="true" />
+          Done
+        </button>
+      </div>
     </fieldset>
   );
 }

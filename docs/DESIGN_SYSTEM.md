@@ -87,3 +87,45 @@ Avoid:
 - Route confidence and errors must be text-visible.
 - Interactive map/globe features need non-map alternatives.
 - Check contrast after any palette change.
+
+## Portfolio refresh (2026-12-14)
+
+Task: Introduce an interactive expedition cover, starter trips and a consistent
+navigation bar using the existing Wild Route mark, dark palette and lime signal.
+Phase: 2, with Phase 8 portfolio polish. Primary skill `nextjs-travel-ui`,
+supported by `travel-product-guardrails` and the frontend redesign skills.
+Primary files: homepage, header, planner, saved and sign-in views, presentation styles.
+Expected behavior: Visitors can explore landscapes manually, choose a starting
+point or shuffle to a suggested brief, then edit it before generating routes.
+Only a public catalog slug travels in the URL. A plain planner visit retains the
+existing resume behavior. Use condensed Anton for expedition headlines, Geist
+for controls and reading, and Geist Mono for coordinates and route data.
+Tests to add: cover navigation, starter handoff, editability and keyboard order.
+Verification: npm run test, npm run lint, npm run typecheck, npm run build and
+npm run test:e2e, plus desktop and mobile screenshot review.
+Risk: Keep the planning method, sample data, confidence, external handoff and
+demo storage disclosures clear. Generated landscape art is illustrative.
+
+### Planner dashboard
+
+On desktop (921 CSS pixels and wider), the dashboard sizes its header, controls,
+globe and examples to the available viewport height. Trip preferences temporarily
+replace the comparison area. Done restores it and returns keyboard focus to the
+preferences button. Long explanations and exceptional content can scroll within
+their panel. Narrow screens keep the single-column layout and page scrolling.
+
+### Planner controls
+
+Desktop results keep the editable brief open beside the comparison and route
+details. Open columns share a bottom edge. The brief absorbs spare vertical
+space and destination photos keep their 16:9 crop. On phones, results start
+with controls collapsed so the route choices come first.
+
+- Use the shared 44px control height for single-line choices, inputs and
+  planner actions. Two-line mode choices can grow to fit the supporting label.
+- Use an 8px radius for fields and choices, 12px for panels and a pill for
+  actions. Keep 8px between related choices.
+- Reserve filled lime for primary actions. Selected options use a lime border
+  and tinted background. Keep keyboard focus visible outside the selection.
+- Group Reset and Done in the same row. Below 441px stack the date and trip
+  length fields so native date controls have room.

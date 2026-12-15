@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { DemoBrowserRoutes, DemoBrowserShares } from "@/components/demo-browser-vault";
 import { ResilientImage } from "@/components/resilient-image";
-import { getDestinationMedia, heroMedia } from "@/lib/media";
+import { getDestinationMedia } from "@/lib/media";
 import { formatRouteTagline, routePriceLabel } from "@/lib/planner/display";
 import { getCurrentUser } from "@/lib/auth";
 import {
@@ -20,21 +20,10 @@ export default async function SavedPage() {
   if (!user) {
     return (
       <main className="planner-command-shell saved-vault-shell saved-vault-shell-empty">
-        <div className="planner-stage-globe saved-vault-media">
-          <ResilientImage
-            alt={heroMedia.alt}
-            className="saved-vault-media__image"
-            fill
-            priority
-            sizes="100vw"
-            src={heroMedia.src}
-          />
-          <div className="saved-vault-media__wash" />
-        </div>
         <div className="planner-stage-header">
           <div className="planner-stage-title">
             <h1>
-              Save the routes worth returning to.
+              Trips worth <span>keeping.</span>
             </h1>
           </div>
         </div>
@@ -46,7 +35,7 @@ export default async function SavedPage() {
             </p>
             <div className="vault-panel__actions">
               <Link href="/auth" className="button button-island layout-fill">
-                Sign In
+                Sign in
               </Link>
               <Link href="/planner" className="button button-ghost layout-fill">
                 Open planner
@@ -69,18 +58,6 @@ export default async function SavedPage() {
 
   return (
     <main className="planner-command-shell saved-vault-shell">
-      <div className="planner-stage-globe saved-vault-media">
-        <ResilientImage
-          alt={heroMedia.alt}
-          className="saved-vault-media__image"
-          fill
-          priority
-          sizes="100vw"
-          src={heroMedia.src}
-        />
-        <div className="saved-vault-media__wash" />
-      </div>
-
       <div className="planner-stage-header">
         <div className="planner-stage-title">
           <h1>

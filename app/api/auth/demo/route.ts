@@ -32,5 +32,6 @@ export async function POST(request: Request) {
     path: "/"
   });
 
-  return NextResponse.redirect(new URL(nextPath, request.url));
+  // Keep the browser on the origin that received the session cookie.
+  return new NextResponse(null, { status: 303, headers: { Location: nextPath } });
 }

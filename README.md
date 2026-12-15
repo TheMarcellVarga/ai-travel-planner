@@ -10,6 +10,8 @@ without model calls. Optional AI mode uses a real OpenAI adapter to interpret
 interests before the same guarded optimizer runs. Both modes keep catalog data
 and planning estimates distinct from provider-confirmed inventory.
 
+![Wild Route adventure planner](public/portfolio/wild-route-home-desktop.png)
+
 ## The Product Problem
 
 Independent travelers often assemble one route across maps, destination lists,

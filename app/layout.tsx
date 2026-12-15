@@ -5,9 +5,11 @@ import { AppFooter } from "@/components/app-footer";
 import { SiteHeader } from "@/components/site-header";
 import { site } from "@/lib/site";
 
+import "@fontsource/anton/latin-400.css";
 import "./globals.css";
 import "./festival.css";
 import "./presentation.css";
+import "./expedition.css";
 
 const displayFont = Geist({
   subsets: ["latin"],

@@ -19,6 +19,7 @@
     "verify:services:strict": "node scripts/verify-managed-services.mjs --strict"
   },
   "dependencies": {
+    "@fontsource/anton": "^5.3.1",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.49.8",
     "clsx": "^2.1.1",

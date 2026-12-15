@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { DEMO_USER_COOKIE } from "@/lib/auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-export async function POST(request: Request) {
+export async function POST() {
   const supabase = await createSupabaseServerClient();
   if (supabase) {
     await supabase.auth.signOut();
@@ -13,6 +13,6 @@ export async function POST(request: Request) {
   const cookieStore = await cookies();
   cookieStore.delete(DEMO_USER_COOKIE);
 
-  return NextResponse.redirect(new URL("/", request.url));
+  return new NextResponse(null, { status: 303, headers: { Location: "/" } });
 }
 

@@ -107,8 +107,8 @@ test("planner keeps header, route cards, and reading surfaces collision-free", a
   await composeRoute(page);
 
   const tabletHeader = await page.evaluate(() => {
-    const brand = document.querySelector(".site-corner-brand")!.getBoundingClientRect();
-    const command = document.querySelector(".site-command")!.getBoundingClientRect();
+    const brand = document.querySelector(".masthead .wordmark")!.getBoundingClientRect();
+    const command = document.querySelector(".main-links")!.getBoundingClientRect();
 
     return {
       brandRight: brand.right,
@@ -284,10 +284,10 @@ test("festival supporting copy keeps a readable line weight", async ({ page }) =
 
   const weights = await page.evaluate(() =>
     [
-      ".atlas-hero__lede",
-      ".route-console__header small",
-      ".route-console__route small",
-      ".atlas-section__heading p",
+      ".cover__intro p",
+      ".cover__location small",
+      ".starter__caption span",
+      ".starter__activity",
       ".footer-departure p:not(.eyebrow)"
     ].map((selector) =>
       Number.parseInt(window.getComputedStyle(document.querySelector(selector)!).fontWeight, 10)
@@ -302,8 +302,8 @@ test("festival composition keeps structural surfaces level", async ({ page }) =>
 
   const audit = await page.evaluate(() => {
     const levelSelectors = [
-      ".site-corner-brand",
-      ".site-command",
+      ".masthead .wordmark",
+      ".main-links",
     ];
     const rotationFor = (selector: string) => {
       const transform = getComputedStyle(document.querySelector(selector)!).transform;
@@ -312,16 +312,16 @@ test("festival composition keeps structural surfaces level", async ({ page }) =>
       return values.length >= 2 ? (Math.atan2(values[1], values[0]) * 180) / Math.PI : 0;
     };
     const rotations = levelSelectors.map(rotationFor);
-    const consoleTransform = getComputedStyle(
-      document.querySelector(".route-console")!
+    const cardTransform = getComputedStyle(
+      document.querySelector(".starter")!
     ).transform;
-    const matrix = consoleTransform.match(/^matrix\(([^)]+)\)$/);
+    const matrix = cardTransform.match(/^matrix\(([^)]+)\)$/);
     const values = matrix ? matrix[1].split(",").map(Number) : [];
-    const consoleAngle = values.length >= 2 ? (Math.atan2(values[1], values[0]) * 180) / Math.PI : 0;
+    const cardAngle = values.length >= 2 ? (Math.atan2(values[1], values[0]) * 180) / Math.PI : 0;
 
-    return { rotations, consoleAngle };
+    return { rotations, cardAngle };
   });
 
   expect(audit.rotations.every((rotation) => Math.abs(rotation) <= 0.05)).toBe(true);
-  expect(Math.abs(audit.consoleAngle)).toBeLessThanOrEqual(0.7);
+  expect(Math.abs(audit.cardAngle)).toBeLessThanOrEqual(0.7);
 });

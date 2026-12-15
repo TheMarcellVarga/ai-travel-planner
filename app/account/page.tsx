@@ -19,8 +19,8 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
 
   if (!user) {
     return (
-      <main className="shell auth-shell">
-        <section className="page-panel auth-panel">
+      <main className="shell auth-shell auth-simple">
+        <section className="page-panel auth-panel auth-simple__card">
           <div className="section-heading">
             <p className="eyebrow">Account</p>
             <h1>Your routes, in one place.</h1>
@@ -40,8 +40,8 @@ export default async function AccountPage({ searchParams }: AccountPageProps) {
 
   if (user.authMode === "demo") {
     return (
-      <main className="shell auth-shell">
-        <section className="page-panel auth-panel demo-account">
+      <main className="shell auth-shell auth-simple">
+        <section className="page-panel auth-panel auth-simple__card demo-account">
           <div className="section-heading">
             <h1>Your demo workspace.</h1>
             <p className="lede">Saved routes stay in this browser. Share links show a public route preview.</p>

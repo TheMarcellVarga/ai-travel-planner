@@ -143,6 +143,7 @@ test("selected routes retain reasoning, source attribution, and honest price sta
   const routes = page.getByRole("region", { name: "Ranked route options" }).getByRole("button");
   await expect(routes).toHaveCount(4);
   await routes.first().click();
+  await expect(page.getByText("Promoted", { exact: true })).toHaveCount(1);
   await expect(page.getByText("No live fare or stay inventory was queried", { exact: true })).toBeVisible();
 
   const details = page.locator(".route-studio__inspector-details");

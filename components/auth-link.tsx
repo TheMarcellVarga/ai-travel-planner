@@ -1,23 +1,14 @@
 import Link from "next/link";
+import { UserRound } from "lucide-react";
 
 import type { AppUser } from "@/lib/types";
 
-type AuthLinkProps = {
-  user: AppUser | null;
-};
-
-export function AuthLink({ user }: AuthLinkProps) {
-  if (!user || user.authMode === "demo") {
-    return (
-      <Link href="/auth" className="auth-chip">
-        <strong>Sign in</strong>
-      </Link>
-    );
-  }
-
+export function AuthLink({ user }: { user: AppUser | null }) {
+  const label = user?.authMode === "demo" ? "Demo" : user?.name ?? "Sign in";
   return (
-    <Link href="/account" className="auth-chip auth-chip-active">
-      <strong>{user.name}</strong>
+    <Link href={user ? "/account" : "/auth"} className="account-link">
+      <UserRound size={17} strokeWidth={1.8} aria-hidden="true" />
+      <span>{label}</span>
     </Link>
   );
 }

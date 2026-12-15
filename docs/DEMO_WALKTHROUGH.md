@@ -2,9 +2,8 @@
 
 ## Five-Minute Portfolio Flow
 
-Use a clean browser session and the deployed URL recorded in `docs/DEPLOYMENT.md`.
-If that deployment is unavailable, run `npm run dev` and use
-`http://localhost:3000`.
+Use a clean browser session. For the expedition redesign, run `npm run dev`
+and open `http://localhost:3000` until the updated build is deployed.
 
 ### 0:00 — Frame The Product
 
@@ -16,12 +15,14 @@ Say:
 > planning support, not a booking engine; estimates and app confidence are not
 > confirmed provider inventory.
 
-Point out the adventure/editorial direction, bundled destination examples, and
-the clear planner CTA.
+Use the arrows to switch landscapes. Select a location to start there, or
+choose **Surprise me** to draw an editable brief. Neither action generates a
+route. Before composing the trip you want to keep, choose **Sign in**, then
+**Explore demo**. This starts a new browser session without asking for an email.
 
 ### 0:40 — Compose And Compare
 
-Open `/planner`, expand **Route controls**, and use:
+Open **Planner** and enter this brief in the open route controls.
 
 > Find a 12 day adventure from Singapore with jungle energy, hiking,
 > crypto-friendly towns, and one meaningful stop.
@@ -30,7 +31,7 @@ Keep **balanced** budget and **1 stop**, then select **Compose new routes**.
 
 Show:
 
-- the **Demo data** pill and its route-data disclosure
+- the sample data notice and actual planning method
 - typed practical constraints and ranked alternatives
 - route reasoning, data sources, cost status, and app-defined confidence
 - exactly one promoted stop on the Free entitlement
@@ -40,14 +41,14 @@ Show:
 
 ### 2:00 — Save, Publish, And Hand Off
 
-Open `/auth` and select **Explore demo**. No email is required. Return to the
-planner, then:
+Open **Save & share** in the selected route details.
 
 1. Save the selected route.
 2. Publish it.
 3. Open the generated `/share/[slug]` page.
-4. Follow the route-prefilled Google Flights link while explaining that Google
-   owns dates, inventory, final price, and availability.
+4. Show the ordered stops and expandable price assumptions. Under **Flight
+   search**, choose **Open booking handoff**. Google owns dates, inventory,
+   final price, and availability.
 
 Call out that saved demo routes stay in the current browser, while shared
 previews are stateless links. Managed accounts use Supabase ownership and RLS

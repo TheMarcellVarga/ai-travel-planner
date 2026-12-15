@@ -59,6 +59,24 @@ describe("planner page", () => {
     vi.mocked(getLatestGenerationForUserFromDatabase).mockResolvedValue(null);
   });
 
+  it("opens a public starter without restoring an earlier private brief", async () => {
+    const { default: PlannerPage } = await import("@/app/planner/page");
+    const page = await PlannerPage({ searchParams: Promise.resolve({ start: "madeira" }) });
+
+    expect(page.props.initialGeneration).toBeNull();
+    expect(page.props.initialBrief).toContain("from Madeira");
+    expect(getLatestGenerationForUser).not.toHaveBeenCalled();
+    expect(getLatestGenerationForUserFromDatabase).not.toHaveBeenCalled();
+  });
+
+  it("ignores unrecognized starters", async () => {
+    const { default: PlannerPage } = await import("@/app/planner/page");
+    const page = await PlannerPage({ searchParams: Promise.resolve({ start: "arbitrary text" }) });
+
+    expect(page.props.initialBrief).toBeUndefined();
+    expect(getLatestGenerationForUser).toHaveBeenCalledWith(demoUser.id);
+  });
+
   it("reuses the latest demo generation", async () => {
     const existingGeneration = createTripGeneration(
       interpretTripIntent({ prompt: "Existing route from Budapest." })
@@ -66,7 +84,7 @@ describe("planner page", () => {
     vi.mocked(getLatestGenerationForUser).mockReturnValue(existingGeneration);
 
     const { default: PlannerPage } = await import("@/app/planner/page");
-    const page = await PlannerPage();
+    const page = await PlannerPage({ searchParams: Promise.resolve({}) });
 
     expect(page.props.initialGeneration).toBe(existingGeneration);
     expect(getLatestGenerationForUser).toHaveBeenCalledWith(demoUser.id);
@@ -74,7 +92,7 @@ describe("planner page", () => {
 
   it("starts without manufacturing a demo generation", async () => {
     const { default: PlannerPage } = await import("@/app/planner/page");
-    const page = await PlannerPage();
+    const page = await PlannerPage({ searchParams: Promise.resolve({}) });
 
     expect(page.props.initialGeneration).toBeNull();
     expect(getLatestGenerationForUser).toHaveBeenCalledWith(demoUser.id);
@@ -86,7 +104,7 @@ describe("planner page", () => {
       createTripGeneration(interpretTripIntent({ prompt: "A private previous visitor brief" }))
     );
     const { default: PlannerPage } = await import("@/app/planner/page");
-    const page = await PlannerPage();
+    const page = await PlannerPage({ searchParams: Promise.resolve({}) });
     expect(page.props.initialGeneration).toBeNull();
     expect(getLatestGenerationForUser).not.toHaveBeenCalled();
     expect(getLatestGenerationForUserFromDatabase).not.toHaveBeenCalled();
@@ -106,7 +124,7 @@ describe("planner page", () => {
     );
 
     const { default: PlannerPage } = await import("@/app/planner/page");
-    const page = await PlannerPage();
+    const page = await PlannerPage({ searchParams: Promise.resolve({}) });
 
     expect(page.props.initialGeneration).toBe(persistedGeneration);
     expect(getLatestGenerationForUser).not.toHaveBeenCalled();

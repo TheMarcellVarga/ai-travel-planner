@@ -36,6 +36,7 @@ describe("demo session isolation", () => {
     const { POST } = await import("./route");
     const response = await POST(request("someone-else@example.com", "https://example.com"));
     expect(setCookie.mock.calls[0][1]).not.toBe("someone-else@example.com");
-    expect(response.headers.get("location")).toBe("http://localhost:3000/planner");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/planner");
   });
 });

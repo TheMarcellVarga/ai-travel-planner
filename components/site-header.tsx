@@ -1,56 +1,27 @@
-import type { Route } from "next";
-import Image from "next/image";
 import Link from "next/link";
+import Image from "next/image";
 
 import { AuthLink } from "@/components/auth-link";
+import { SiteNavigation } from "@/components/site-navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { site } from "@/lib/site";
 
-const navItems = [
-  { href: "/", label: "Overview" },
-  { href: "/planner", label: "Planner" },
-  { href: "/saved", label: "Saved" },
-] satisfies Array<{ href: Route; label: string }>;
+export function Wordmark() {
+  return (
+    <Link href="/" className="wordmark" aria-label={`${site.name} home`}>
+      <Image src="/wild-route-mark.svg" width={44} height={44} alt="" priority />
+      {site.name}
+    </Link>
+  );
+}
 
 export async function SiteHeader() {
   const user = await getCurrentUser();
-
   return (
-    <header className="site-header">
-      <Link
-        href="/"
-        className="site-corner-brand"
-        aria-label={`${site.name} home`}
-      >
-        <Image
-          className="site-brand-lockup"
-          src="/wild-route-logo.svg"
-          alt={site.name}
-          width={230}
-          height={56}
-          priority
-        />
-      </Link>
-
-      <div className="site-command">
-        <nav className="site-command__nav" aria-label="Primary">
-          {navItems.map((item) => {
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="site-command__nav-item"
-              >
-                <strong>{item.label}</strong>
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="site-command__actions">
-          <AuthLink user={user} />
-        </div>
-      </div>
+    <header className="site-header masthead">
+      <Wordmark />
+      <SiteNavigation />
+      <AuthLink user={user} />
     </header>
   );
 }

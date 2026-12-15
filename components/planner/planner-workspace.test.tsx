@@ -9,7 +9,10 @@ import { interpretTripIntent } from "@/lib/planner/intent";
 vi.mock("@/components/planner/route-globe", () => ({ RouteGlobe: () => null }));
 
 describe("planner modes", () => {
-  beforeEach(() => { vi.stubGlobal("React", React); });
+  beforeEach(() => {
+    vi.stubGlobal("React", React);
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  });
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it("defaults to the free algorithm and explains unavailable AI", () => {
@@ -68,7 +71,7 @@ describe("planner modes", () => {
     fireEvent.click(screen.getByRole("button", { name: "AI mode" }));
     fireEvent.change(screen.getByLabelText("What kind of trip?"), { target: { value: prompt } });
     fireEvent.click(screen.getByText("Trip preferences", { exact: true }));
-    fireEvent.click(screen.getByRole("button", { name: "surf" }));
+    fireEvent.click(screen.getByRole("button", { name: "Surf" }));
     fireEvent.click(screen.getByRole("button", { name: "Compose new routes" }));
     await screen.findByText("AI interpreted your brief; Algorithm ranked the routes.");
 
